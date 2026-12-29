@@ -1,0 +1,390 @@
+{
+ "note": "A real run of the agents with claude-opus-5-6 on demo/app, on 29 December 2026. Paths on the computer were shortened.",
+ "problem": {
+  "service": "shop-api",
+  "environment": "demo",
+  "method": "GET",
+  "route": "/api/customers/{id}/shipping",
+  "error_type": "AttributeError"
+ },
+ "steps": [
+  {
+   "name": "devops",
+   "tools": [
+    {
+     "name": "mcp__grafana__query_loki_logs",
+     "input": {
+      "logql": "{service_name=\"shop-api\", deployment_environment_name=\"demo\"} | error_type=\"AttributeError\" | http_route=\"/api/customers/{id}/shipping\"",
+      "startRfc3339": "2026-12-29T20:20:34Z",
+      "endRfc3339": "2026-12-29T20:35:34Z",
+      "limit": 20
+     },
+     "result": "{\"data\":[{\"timestamp\":\"1798576524743009000\",\"line\":\"500 on GET /api/customers/{id}/shipping\",\"labels\":{\"deployment_environment_name\":\"demo\",\"service_name\":\"shop-api\"},\"structuredMetadata\":{\"detected_level\":\"error\",\"error_type\":\"AttributeError\",\"exception_stacktrace\":\"File \\\"shop/app.py\\\", line 27, in handle\\n  File \\\"shop/app.py\\\", line 18, in \\u003clambda\\u003e\\n  File \\\"shop/shipping.py\\\", line 15, in quote\\n  File \\\"shop/shipping.py\\\", line 8, in zone_of\\nAttributeError\",\"exception_type\":\"AttributeError\",\"http_request_method\":\"GET\",\"http_response_status_code\":\"500\",\"http_route\":\"/api/customers/{id}/shipping\",\"service_version\":\"unknown\",\"severity_number\":\"17\",\"severity_text\":\"ERROR\",\"span_id\":\"5bce5428741d71d1\",\"trace_id\":\"7f46e6e29e70bd37ca2e5eb327163537\"}}],\"metadata\":{\"linesReturned\":1,\"maxLinesAllowed\":20,\"resultsTruncated\":false,\"totalLinesScanned\":1,\"startTime\":\"2026-12-29T20:20:34Z\",\"endTime\":\"2026-12-29T20:35:34Z\"}}",
+     "failed": false
+    },
+    {
+     "name": "mcp__grafana__search_tempo_traces",
+     "input": {
+      "query": "{ resource.service.name = \"shop-api\" && resource.deployment.environment.name = \"demo\" && status = error }",
+      "start": "2026-12-29T20:20:34Z",
+      "end": "2026-12-29T20:35:34Z"
+     },
+     "result": "{\"traces\":[{\"traceID\":\"7f46e6e29e70bd37ca2e5eb327163537\",\"rootServiceName\":\"shop-api\",\"rootTraceName\":\"GET /api/customers/{id}/shipping\",\"startTimeMs\":1798576524734,\"durationMs\":9,\"spanSets\":[{\"spans\":[{\"spanID\":\"5bce5428741d71d1\",\"startTimeMs\":1798576524734,\"durationMs\":9,\"attributes\":{\"deployment.environment.name\":\"demo\",\"service.name\":\"shop-api\",\"status\":\"error\"}}]}]}]}",
+     "failed": false
+    },
+    {
+     "name": "mcp__grafana__get_tempo_trace",
+     "input": {
+      "trace_id": "7f46e6e29e70bd37ca2e5eb327163537",
+      "start": "2026-12-29T20:20:34Z",
+      "end": "2026-12-29T20:36:34Z"
+     },
+     "result": "{\"traceId\":\"7f46e6e29e70bd37ca2e5eb327163537\",\"datasourceUid\":\"tempo\",\"grafanaUrl\":\"http://localhost:3000/explore?panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22datasource%22%3A%7B%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%227f46e6e29e70bd37ca2e5eb327163537%22%2C%22queryType%22%3A%22traceId%22%2C%22refId%22%3A%22A%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%221798576464734%22%2C%22to%22%3A%221798576584744%22%7D%7D%7D&schemaVersion=1\",\"spans\":[{\"id\":\"5bce5428741d71d1\",\"name\":\"GET /api/customers/{id}/shipping\",\"serviceName\":\"shop-api\",\"startTimeMs\":1798576524734.009,\"durationMs\":9,\"status\":\"error\",\"attributes\":{\"error.type\":\"AttributeError\",\"http.request.method\":\"GET\",\"http.response.status_code\":500,\"http.route\":\"/api/customers/{id}/shipping\",\"resource.deployment.environment.name\":\"demo\",\"resource.service.name\":\"shop-api\",\"resource.service.version\":\"unknown\"},\"events\":[]}]}",
+     "failed": false
+    },
+    {
+     "name": "mcp__grafana__query_loki_logs",
+     "input": {
+      "logql": "{service_name=\"shop-api\", deployment_environment_name=\"demo\"}",
+      "startRfc3339": "2026-12-29T20:20:34Z",
+      "endRfc3339": "2026-12-29T20:35:34Z",
+      "limit": 50
+     },
+     "result": "{\"data\":[{\"timestamp\":\"1798576524743009000\",\"line\":\"500 on GET /api/customers/{id}/shipping\",\"labels\":{\"deployment_environment_name\":\"demo\",\"service_name\":\"shop-api\"},\"structuredMetadata\":{\"detected_level\":\"error\",\"error_type\":\"AttributeError\",\"exception_stacktrace\":\"File \\\"shop/app.py\\\", line 27, in handle\\n  File \\\"shop/app.py\\\", line 18, in \\u003clambda\\u003e\\n  File \\\"shop/shipping.py\\\", line 15, in quote\\n  File \\\"shop/shipping.py\\\", line 8, in zone_of\\nAttributeError\",\"exception_type\":\"AttributeError\",\"http_request_method\":\"GET\",\"http_response_status_code\":\"500\",\"http_route\":\"/api/customers/{id}/shipping\",\"service_version\":\"unknown\",\"severity_number\":\"17\",\"severity_text\":\"ERROR\",\"span_id\":\"5bce5428741d71d1\",\"trace_id\":\"7f46e6e29e70bd37ca2e5eb327163537\"}}],\"metadata\":{\"linesReturned\":1,\"maxLinesAllowed\":50,\"resultsTruncated\":false,\"totalLinesScanned\":1,\"startTime\":\"2026-12-29T20:20:34Z\",\"endTime\":\"2026-12-29T20:35:34Z\"}}",
+     "failed": false
+    }
+   ],
+   "files": {},
+   "output": {
+    "what_failed": "GET /api/customers/{id}/shipping returned a 500 with an AttributeError. One such error was found in the search window.",
+    "first_seen": "2026-12-29T20:35:24Z",
+    "last_seen": "2026-12-29T20:35:24Z",
+    "evidence": [
+     {
+      "source": "log",
+      "fact": "The stack trace goes from handle (shop/app.py line 27) to a lambda (shop/app.py line 18), then quote (shop/shipping.py line 15), and ends in zone_of (shop/shipping.py line 8)."
+     },
+     {
+      "source": "log",
+      "fact": "The stack trace ends with only \"AttributeError\". It has no message, so it does not name the attribute or the object type."
+     },
+     {
+      "source": "trace",
+      "fact": "The trace has one span, which took 9 ms and ended with status 500. It has no exception event, no message and no query spans."
+     }
+    ],
+    "trace_id": "7f46e6e29e70bd37ca2e5eb327163537",
+    "cause_is_clear": false,
+    "likely_cause": "An attribute access failed in zone_of at shop/shipping.py line 8, called from quote. The logs and trace do not show which attribute or object was involved. A missing value (None) for some customers would fit, but so would a wrong object type or a wrong attribute name.",
+    "code_file": "shop/shipping.py",
+    "code_line": 8,
+    "needs_code_fix": false,
+    "missing_information": [
+     "The full AttributeError message, which names the object type and the attribute.",
+     "The source of shop/shipping.py around lines 8 and 15, to see what zone_of reads and what quote passes to it.",
+     "The data of the customer in the failed request, to see if a value that zone_of needs is missing.",
+     "Whether the same route works for other customers. The logs and the error trace search in this window showed only the failed request."
+    ]
+   },
+   "cost_usd": 0.1018,
+   "turns": 6,
+   "seconds": 15
+  },
+  {
+   "name": "deeper",
+   "tools": [
+    {
+     "name": "mcp__grafana__get_tempo_trace",
+     "input": {
+      "trace_id": "7f46e6e29e70bd37ca2e5eb327163537"
+     },
+     "result": "{\"traceId\":\"7f46e6e29e70bd37ca2e5eb327163537\",\"datasourceUid\":\"tempo\",\"grafanaUrl\":\"http://localhost:3000/explore?panes=%7B%22a%22%3A%7B%22datasource%22%3A%22tempo%22%2C%22queries%22%3A%5B%7B%22datasource%22%3A%7B%22uid%22%3A%22tempo%22%7D%2C%22query%22%3A%227f46e6e29e70bd37ca2e5eb327163537%22%2C%22queryType%22%3A%22traceId%22%2C%22refId%22%3A%22A%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%221798576464734%22%2C%22to%22%3A%221798576584744%22%7D%7D%7D&schemaVersion=1\",\"spans\":[{\"id\":\"5bce5428741d71d1\",\"name\":\"GET /api/customers/{id}/shipping\",\"serviceName\":\"shop-api\",\"startTimeMs\":1798576524734.009,\"durationMs\":9,\"status\":\"error\",\"attributes\":{\"error.type\":\"AttributeError\",\"http.request.method\":\"GET\",\"http.response.status_code\":500,\"http.route\":\"/api/customers/{id}/shipping\",\"resource.deployment.environment.name\":\"demo\",\"resource.service.name\":\"shop-api\",\"resource.service.version\":\"unknown\"},\"events\":[]}]}",
+     "failed": false
+    },
+    {
+     "name": "mcp__grafana__query_loki_logs",
+     "input": {
+      "logql": "{service_name=\"shop-api\", deployment_environment_name=\"demo\"}",
+      "startRfc3339": "2026-12-28T20:35:34Z",
+      "endRfc3339": "2026-12-29T20:35:50Z",
+      "limit": 100,
+      "format": "compact"
+     },
+     "result": "{\"data\":[],\"streams\":[{\"labels\":{\"deployment_environment_name\":\"demo\",\"service_name\":\"shop-api\"},\"structuredMetadata\":{\"detected_level\":\"error\",\"error_type\":\"AttributeError\",\"exception_stacktrace\":\"File \\\"shop/app.py\\\", line 27, in handle\\n  File \\\"shop/app.py\\\", line 18, in \\u003clambda\\u003e\\n  File \\\"shop/shipping.py\\\", line 15, in quote\\n  File \\\"shop/shipping.py\\\", line 8, in zone_of\\nAttributeError\",\"exception_type\":\"AttributeError\",\"http_request_method\":\"GET\",\"http_response_status_code\":\"500\",\"http_route\":\"/api/customers/{id}/shipping\",\"service_version\":\"unknown\",\"severity_number\":\"17\",\"severity_text\":\"ERROR\",\"span_id\":\"5bce5428741d71d1\",\"trace_id\":\"7f46e6e29e70bd37ca2e5eb327163537\"},\"lines\":[{\"timestamp\":\"1798576524743009000\",\"line\":\"500 on GET /api/customers/{id}/shipping\"}]}],\"metadata\":{\"linesReturned\":1,\"maxLinesAllowed\":100,\"resultsTruncated\":false,\"totalLinesScanned\":1,\"startTime\":\"2026-12-28T20:35:34Z\",\"endTime\":\"2026-12-29T20:35:50Z\"}}",
+     "failed": false
+    },
+    {
+     "name": "mcp__grafana__search_tempo_traces",
+     "input": {
+      "query": "{ resource.service.name = \"shop-api\" && resource.deployment.environment.name = \"demo\" }",
+      "start": "2026-12-28T20:35:34Z",
+      "end": "2026-12-29T20:35:50Z",
+      "limit": 100
+     },
+     "result": "{\"traces\":[{\"traceID\":\"7f46e6e29e70bd37ca2e5eb327163537\",\"rootServiceName\":\"shop-api\",\"rootTraceName\":\"GET /api/customers/{id}/shipping\",\"startTimeMs\":1798576524734,\"durationMs\":9,\"spanSets\":[{\"spans\":[{\"spanID\":\"5bce5428741d71d1\",\"startTimeMs\":1798576524734,\"durationMs\":9,\"attributes\":{\"deployment.environment.name\":\"demo\",\"service.name\":\"shop-api\"}}]}]}]}",
+     "failed": false
+    },
+    {
+     "name": "Glob",
+     "input": {
+      "pattern": "**/*"
+     },
+     "result": ".git/objects/ed/40cceb2ef47559be2b91500ee16ffa954de6f1\n.git/objects/62/bd6c259e0c699f9b2b0eaac44f7e1611c9c5dd\n.git/objects/40/524a9f478e655b9b2978efed3acc680c526d18\n.git/objects/f0/eb26d26866f964ec38e2a1b4dbf6fff2cb616c\n.git/objects/e6/9de29bb2d1d6434b8b29ae775ad8c2e48c5391\n.git/objects/96/daffa145e1d5d15579ba5443f0b200fd34f42a\n.git/objects/bd/488f436e86fb1177b352947637291f6c16e505\n.git/objects/24/c76b04f30904c6f07fc2b34cffc18f620d07b1\n.git/objects/10/3ecd1246177425b6c27c62c7daaf03c557306c\n.git/objects/2b/70074557b6b940e40e6d5667b5c16002944f18\n.git/info/exclude\n.git/description\n.git/hooks/commit-msg.sample\n.git/hooks/pre-rebase.sample\n.git/hooks/sendemail-validate.sample\n.git/hooks/pre-commit.sample\n.git/hooks/applypatch-msg.sample\n.git/hooks/fsmonitor-watchman.sample\n.git/hooks/pre-receive.sample\n.git/hooks/prepare-commit-msg.sample\n.git/hooks/post-update.sample\n.git/hooks/pre-merge-commit.sample\n.git/hooks/pre-applypatch.sample\n.git/hooks/pre-push.sample\n.git/hooks/update.sample\n.git/hooks/push-to-checkout.sample\n.git/packed-refs\n.git/refs/remotes/origin/HEAD\n.git/logs/refs/remotes/origin/HEAD\n.git/refs/heads/main\n.git/logs/refs/heads/main\n.git/config\nREADME.md\nshop/__init__.py\nshop/app.py\nshop/customers.py\nshop/shipping.py\ntests/__init__.py\ntests/test_customers.py\n.git/index\n.git/refs/heads/fix/incident-1\n.git/logs/refs/heads/fix/incident-1\n.git/HEAD\n.git/logs/HEAD",
+     "failed": false
+    },
+    {
+     "name": "mcp__app__recent_changes",
+     "input": {},
+     "result": "2b70074 2026-12-28T09:00:00Z Start\nREADME.md\nshop/__init__.py\nshop/app.py\nshop/customers.py\nshop/shipping.py\ntests/__init__.py\ntests/test_customers.py",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "shop/shipping.py"
+     },
+     "result": "1\t\"\"\"Shipping zones and prices.\"\"\"\n2\t\n3\tZONES = {\"berlin\": \"A\", \"munich\": \"B\", \"hamburg\": \"B\"}\n4\tPRICES = {\"A\": 4, \"B\": 6, \"C\": 9}\n5\t\n6\t\n7\tdef zone_of(address):\n8\t    return ZONES.get(address.get(\"city\").strip().lower(), \"C\")\n9\t\n10\t\n11\tdef quote(customers, id):\n12\t    status, customer = customers.read({}, id)\n13\t    if status != 200:\n14\t        return status, customer\n15\t    zone = zone_of(customer[\"address\"])\n16\t    return 200, {\"zone\": zone, \"price\": PRICES[zone]}\n17\t",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "shop/app.py"
+     },
+     "result": "1\t\"\"\"Finds the handler for a request.\"\"\"\n2\t\n3\timport re\n4\timport sys\n5\timport traceback\n6\t\n7\tfrom .customers import Customers\n8\tfrom .shipping import quote\n9\t\n10\t\n11\tclass App:\n12\t    def __init__(self):\n13\t        customers = Customers()\n14\t        self.routes = [\n15\t            (\"POST\", \"/api/customers\", customers.add),\n16\t            (\"GET\", \"/api/customers/{id}\", customers.read),\n17\t            (\"PATCH\", \"/api/customers/{id}\", customers.change),\n18\t            (\"GET\", \"/api/customers/{id}/shipping\", lambda body, id: quote(customers, id)),\n19\t        ]\n20\t\n21\t    def handle(self, method, path, body=None):\n22\t        \"\"\"Return the status and the answer.\"\"\"\n23\t        for wanted, route, work in self.routes:\n24\t            found = re.fullmatch(route.replace(\"{id}\", r\"(?P<id>\\d+)\"), path)\n25\t            if found and wanted == method:\n26\t                try:\n27\t                    return work(body or {}, **found.groupdict())\n28\t                except Exception as error:\n29\t                    log_error(method, route, error)\n30\t                    return 500, {\"error\": \"Something went wrong\"}\n31\t        return 404, {\"error\": \"Not found\"}\n32\t\n33\t\n34\tdef log_error(method, route, error):\n35\t    \"\"\"The error's message can hold customer data, so only its type and place are logged.\"\"\"\n36\t    print(f\"500 on {method} {route}\", file=sys.stderr)\n37\t    for frame in traceback.extract_tb(error.__traceback__):\n38\t        name = \"/\".join(frame.filename.split(\"/\")[-2:])\n39\t        print(f'  File \"{name}\", line {frame.lineno}, in {frame.name}', file=sys.stderr)\n40\t    print(type(error).__name__, file=sys.stderr)\n41\t",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "shop/customers.py"
+     },
+     "result": "1\t\"\"\"Customers, kept in memory.\"\"\"\n2\t\n3\tFIELDS = (\"name\", \"email\", \"address\")\n4\t\n5\t\n6\tdef clean(body):\n7\t    \"\"\"Keep only the fields we know.\"\"\"\n8\t    return {field: body[field] for field in FIELDS if field in body}\n9\t\n10\t\n11\tclass Customers:\n12\t    def __init__(self):\n13\t        self.saved = {}\n14\t\n15\t    def add(self, body):\n16\t        if not body.get(\"name\") or not (body.get(\"address\") or {}).get(\"city\"):\n17\t            return 400, {\"error\": \"Name and city are needed\"}\n18\t        customer = {\"id\": str(len(self.saved) + 1), **clean(body)}\n19\t        self.saved[customer[\"id\"]] = customer\n20\t        return 201, customer\n21\t\n22\t    def read(self, body, id):\n23\t        if id not in self.saved:\n24\t            return 404, {\"error\": \"No such customer\"}\n25\t        return 200, self.saved[id]\n26\t\n27\t    def change(self, body, id):\n28\t        if id not in self.saved:\n29\t            return 404, {\"error\": \"No such customer\"}\n30\t        self.saved[id] = {**self.saved[id], **clean(body)}\n31\t        return 200, self.saved[id]\n32\t",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "tests/test_customers.py"
+     },
+     "result": "1\timport unittest\n2\t\n3\tfrom shop.app import App\n4\t\n5\t\n6\tclass CustomersTest(unittest.TestCase):\n7\t    def test_a_customer_can_be_added_changed_and_read(self):\n8\t        app = App()\n9\t        status, customer = app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\n10\t        self.assertEqual(status, 201)\n11\t        app.handle(\"PATCH\", f\"/api/customers/{customer['id']}\", {\"name\": \"Ada L\"})\n12\t        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}\")[1][\"name\"], \"Ada L\")\n13\t        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n14\t\n15\t    def test_a_city_is_needed(self):\n16\t        self.assertEqual(App().handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\"})[0], 400)\n17\t",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "README.md"
+     },
+     "result": "1\t# Shop\n2\t\n3\tA small API for customers and shipping prices, in plain Python with no packages.\n4\t\n5\t- `shop/app.py`: finds the handler for a request, and logs server errors\n6\t- `shop/customers.py`: add, read and change customers\n7\t- `shop/shipping.py`: shipping zones and prices\n8\t\n9\tRun the tests with `python -m unittest discover -s tests -t .`\n10\t",
+     "failed": false
+    },
+    {
+     "name": "mcp__app__recent_changes",
+     "input": {
+      "commit": "2b70074"
+     },
+     "result": "2b70074 2026-12-28T09:00:00Z Start\n\n\ndiff --git a/README.md b/README.md\nnew file mode 100644\nindex 0000000..ed40cce\n--- /dev/null\n+++ b/README.md\n@@ -0,0 +1,9 @@\n+# Shop\n+\n+A small API for customers and shipping prices, in plain Python with no packages.\n+\n+- `shop/app.py`: finds the handler for a request, and logs server errors\n+- `shop/customers.py`: add, read and change customers\n+- `shop/shipping.py`: shipping zones and prices\n+\n+Run the tests with `python -m unittest discover -s tests -t .`\ndiff --git a/shop/__init__.py b/shop/__init__.py\nnew file mode 100644\nindex 0000000..e69de29\ndiff --git a/shop/app.py b/shop/app.py\nnew file mode 100644\nindex 0000000..62bd6c2\n--- /dev/null\n+++ b/shop/app.py\n@@ -0,0 +1,40 @@\n+\"\"\"Finds the handler for a request.\"\"\"\n+\n+import re\n+import sys\n+import traceback\n+\n+from .customers import Customers\n+from .shipping import quote\n+\n+\n+class App:\n+    def __init__(self):\n+        customers = Customers()\n+        self.routes = [\n+            (\"POST\", \"/api/customers\", customers.add),\n+            (\"GET\", \"/api/customers/{id}\", customers.read),\n+            (\"PATCH\", \"/api/customers/{id}\", customers.change),\n+            (\"GET\", \"/api/customers/{id}/shipping\", lambda body, id: quote(customers, id)),\n+        ]\n+\n+    def handle(self, method, path, body=None):\n+        \"\"\"Return the status and the answer.\"\"\"\n+        for wanted, route, work in self.routes:\n+            found = re.fullmatch(route.replace(\"{id}\", r\"(?P<id>\\d+)\"), path)\n+            if found and wanted == method:\n+                try:\n+                    return work(body or {}, **found.groupdict())\n+                except Exception as error:\n+                    log_error(method, route, error)\n+                    return 500, {\"error\": \"Something went wrong\"}\n+        return 404, {\"error\": \"Not found\"}\n+\n+\n+def log_error(method, route, error):\n+    \"\"\"The error's message can hold customer data, so only its type and place are logged.\"\"\"\n+    print(f\"500 on {method} {route}\", file=sys.stderr)\n+    for frame in traceback.extract_tb(error.__traceback__):\n+        name = \"/\".join(frame.filename.split(\"/\")[-2:])\n+        print(f'  File \"{name}\", line {frame.lineno}, in {frame.name}', file=sys.stderr)\n+    print(type(error).__name__, file=sys.stderr)\ndiff --git a/shop/customers.py b/shop/customers.py\nnew file mode 100644\nindex 0000000..40524a9\n--- /dev/null\n+++ b/shop/customers.py\n@@ -0,0 +1,31 @@\n+\"\"\"Customers, kept in memory.\"\"\"\n+\n+FIELDS = (\"name\", \"email\", \"address\")\n+\n+\n+def clean(body):\n+    \"\"\"Keep only the fields we know.\"\"\"\n+    return {field: body[field] for field in FIELDS if field in body}\n+\n+\n+class Customers:\n+    def __init__(self):\n+        self.saved = {}\n+\n+    def add(self, body):\n+        if not body.get(\"name\") or not (body.get(\"address\") or {}).get(\"city\"):\n+            return 400, {\"error\": \"Name and city are needed\"}\n+        customer = {\"id\": str(len(self.saved) + 1), **clean(body)}\n+        self.saved[customer[\"id\"]] = customer\n+        return 201, customer\n+\n+    def read(self, body, id):\n+        if id not in self.saved:\n+            return 404, {\"error\": \"No such customer\"}\n+        return 200, self.saved[id]\n+\n+    def change(self, body, id):\n+        if id not in self.saved:\n+            return 404, {\"error\": \"No such customer\"}\n+        self.saved[id] = {**self.saved[id], **clean(body)}\n+        return 200, self.saved[id]\ndiff --git a/shop/shipping.py b/shop/shipping.py\nnew file mode 100644\nindex 0000000..f0eb26d\n--- /dev/null\n+++ b/shop/shipping.py\n@@ -0,0 +1,16 @@\n+\"\"\"Shipping zones and prices.\"\"\"\n+\n+ZONES = {\"berlin\": \"A\", \"munich\": \"B\", \"hamburg\": \"B\"}\n+PRICES = {\"A\": 4, \"B\": 6, \"C\": 9}\n+\n+\n+def zone_of(address):\n+    return ZONES.get(address.get(\"city\").strip().lower(), \"C\")\n+\n+\n+def quote(customers, id):\n+    status, customer = customers.read({}, id)\n+    if status != 200:\n+        return status, customer\n+    zone = zone_of(customer[\"address\"])\n+    return 200, {\"zone\": zone, \"price\": PRICES[zone]}\ndiff --git a/tests/__init__.py b/tests/__init__.py\nnew file mode 100644\nindex 0000000..e69de29\ndiff --git a/tests/test_customers.py b/tests/test_customers.py\nnew file mode 100644\nindex 0000000..96daffa\n--- /dev/null\n+++ b/tests/test_customers.py\n@@ -0,0 +1,16 @@\n+import unittest\n+\n+from shop.app import App\n+\n+\n+class CustomersTest(unittest.TestCase):\n+    def test_a_customer_can_be_added_changed_and_read(self):\n+        app = App()\n+        status, customer = app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\n+        self.assertEqual(status, 201)\n+        app.handle(\"PATCH\", f\"/api/customers/{customer['id']}\", {\"name\": \"Ada L\"})\n+        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}\")[1][\"name\"], \"Ada L\")\n+        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n+\n+    def test_a_city_is_needed(self):\n+        self.assertEqual(App().handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\"})[0], 400)\n",
+     "failed": false
+    },
+    {
+     "name": "Write",
+     "input": {
+      "file_path": "tests/test_shipping_after_address_change.py",
+      "content": "import unittest\n\nfrom shop.app import App\n\n\nclass ShippingAfterAddressChangeTest(unittest.TestCase):\n    def test_shipping_still_has_a_price_after_only_the_street_changes(self):\n        app = App()\n        status, customer = app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\n        self.assertEqual(status, 201)\n        app.handle(\"PATCH\", f\"/api/customers/{customer['id']}\", {\"address\": {\"street\": \"Main 2\"}})\n        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n"
+     },
+     "result": "File created successfully at: tests/test_shipping_after_address_change.py (file state is current in your context — no need to Read it back)",
+     "failed": false
+    },
+    {
+     "name": "mcp__app__run_test",
+     "input": {
+      "file": "tests/test_shipping_after_address_change.py"
+     },
+     "result": "Exit code 1\n$ python -m unittest tests/test_shipping_after_address_change.py\n500 on GET /api/customers/{id}/shipping\n  File \"shop/app.py\", line 27, in handle\n  File \"shop/app.py\", line 18, in <lambda>\n  File \"shop/shipping.py\", line 15, in quote\n  File \"shop/shipping.py\", line 8, in zone_of\nAttributeError\nF\n======================================================================\nFAIL: test_shipping_still_has_a_price_after_only_the_street_changes (tests.test_shipping_after_address_change.ShippingAfterAddressChangeTest.test_shipping_still_has_a_price_after_only_the_street_changes)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tests/test_shipping_after_address_change.py\", line 12, in test_shipping_still_has_a_price_after_only_the_street_changes\n    self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\nAssertionError: Tuples differ: (500, {'error': 'Something went wrong'}) != (200, {'zone': 'A', 'price': 4})\n\nFirst differing element 0:\n500\n200\n\n- (500, {'error': 'Something went wrong'})\n+ (200, {'price': 4, 'zone': 'A'})\n\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nFAILED (failures=1)\n\n",
+     "failed": false
+    }
+   ],
+   "files": {
+    "tests/test_shipping_after_address_change.py": "import unittest\n\nfrom shop.app import App\n\n\nclass ShippingAfterAddressChangeTest(unittest.TestCase):\n    def test_shipping_still_has_a_price_after_only_the_street_changes(self):\n        app = App()\n        status, customer = app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\n        self.assertEqual(status, 201)\n        app.handle(\"PATCH\", f\"/api/customers/{customer['id']}\", {\"address\": {\"street\": \"Main 2\"}})\n        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n"
+   },
+   "output": {
+    "what_failed": "GET /api/customers/{id}/shipping returned a 500 with an AttributeError. It happened once in the search window.",
+    "first_seen": "2026-12-29T20:35:24Z",
+    "last_seen": "2026-12-29T20:35:24Z",
+    "evidence": [
+     {
+      "source": "log",
+      "fact": "The stack trace ends in zone_of at shop/shipping.py line 8, called from quote at line 15. The app leaves out the error message on purpose, because it can hold customer data."
+     },
+     {
+      "source": "code",
+      "fact": "Line 8 calls .strip() on address.get(\"city\"). If the saved address has no city, that value is None and the call fails."
+     },
+     {
+      "source": "code",
+      "fact": "POST refuses a customer without a city (shop/customers.py line 16). PATCH has no such check, and line 30 replaces the whole saved address with the one sent."
+     },
+     {
+      "source": "test",
+      "fact": "The test adds a customer with a city, changes only the street with PATCH, then asks for shipping. It gets a 500 with the same error type and the same four stack frames as production. The expected answer was 200 with zone A and price 4."
+     },
+     {
+      "source": "trace",
+      "fact": "The failed GET is the only request in the logs and traces for this window. The earlier PATCH and any successful requests to this route are not visible, so they could not be compared."
+     },
+     {
+      "source": "history",
+      "fact": "Production has one commit, 2b70074, which added all of this code. No later change set off the error."
+     }
+    ],
+    "trace_id": "7f46e6e29e70bd37ca2e5eb327163537",
+    "cause_is_clear": true,
+    "likely_cause": "PATCH /api/customers/{id} can save an address without a city. The cause is in Customers.change, shop/customers.py line 30. It replaces the whole address with the one sent, so changing only the street drops the city, and nothing checks that a city is left. The next shipping request then calls .strip() on None in zone_of. The fix belongs in Customers.change: keep the address fields that were not sent, and refuse a change that leaves no city, as POST does. Customers already saved without a city will still fail until their address is corrected or the shipping route handles a missing city. The test proves this path, but production's data and the earlier PATCH request can't be seen, so the exact address sent there is not known.",
+    "code_file": "shop/shipping.py",
+    "code_line": 8,
+    "needs_code_fix": true,
+    "missing_information": [],
+    "theories": [
+     {
+      "theory": "A PATCH with only part of the address dropped the city.",
+      "result": "confirmed",
+      "why": "The test did this through the app's own requests and got the same error type at the same line as production."
+     },
+     {
+      "theory": "A PATCH set the address or the city to null.",
+      "result": "open",
+      "why": "From the code, this passes through the same unchecked line in Customers.change and would fail at the same line. It was not tested. A city check in PATCH would cover it too."
+     },
+     {
+      "theory": "A customer was saved with a city that is not text, such as a number.",
+      "result": "open",
+      "why": "From the code, both POST and PATCH accept any non-empty city, and .strip() would fail on a number at the same line. It was not tested, and it is a less usual request. A check that the city is text would cover it."
+     },
+     {
+      "theory": "A customer was added without a city.",
+      "result": "ruled out",
+      "why": "POST answers 400 when the city is missing or empty. An existing test covers a missing address."
+     },
+     {
+      "theory": "A recent change broke the shipping route.",
+      "result": "ruled out",
+      "why": "There is only one commit, and the code has been the same since then."
+     }
+    ],
+    "reproduction_file": "tests/test_shipping_after_address_change.py",
+    "introduced_by": "2b70074"
+   },
+   "cost_usd": 0.1958,
+   "turns": 15,
+   "seconds": 31
+  },
+  {
+   "name": "coding",
+   "tools": [
+    {
+     "name": "Glob",
+     "input": {
+      "pattern": "**/*.*"
+     },
+     "result": ".git/hooks/commit-msg.sample\n.git/hooks/pre-rebase.sample\n.git/hooks/sendemail-validate.sample\n.git/hooks/pre-commit.sample\n.git/hooks/applypatch-msg.sample\n.git/hooks/fsmonitor-watchman.sample\n.git/hooks/pre-receive.sample\n.git/hooks/prepare-commit-msg.sample\n.git/hooks/post-update.sample\n.git/hooks/pre-merge-commit.sample\n.git/hooks/pre-applypatch.sample\n.git/hooks/pre-push.sample\n.git/hooks/update.sample\n.git/hooks/push-to-checkout.sample\nREADME.md\nshop/__init__.py\nshop/app.py\nshop/customers.py\nshop/shipping.py\ntests/__init__.py\ntests/test_customers.py",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "shop/customers.py"
+     },
+     "result": "1\t\"\"\"Customers, kept in memory.\"\"\"\n2\t\n3\tFIELDS = (\"name\", \"email\", \"address\")\n4\t\n5\t\n6\tdef clean(body):\n7\t    \"\"\"Keep only the fields we know.\"\"\"\n8\t    return {field: body[field] for field in FIELDS if field in body}\n9\t\n10\t\n11\tclass Customers:\n12\t    def __init__(self):\n13\t        self.saved = {}\n14\t\n15\t    def add(self, body):\n16\t        if not body.get(\"name\") or not (body.get(\"address\") or {}).get(\"city\"):\n17\t            return 400, {\"error\": \"Name and city are needed\"}\n18\t        customer = {\"id\": str(len(self.saved) + 1), **clean(body)}\n19\t        self.saved[customer[\"id\"]] = customer\n20\t        return 201, customer\n21\t\n22\t    def read(self, body, id):\n23\t        if id not in self.saved:\n24\t            return 404, {\"error\": \"No such customer\"}\n25\t        return 200, self.saved[id]\n26\t\n27\t    def change(self, body, id):\n28\t        if id not in self.saved:\n29\t            return 404, {\"error\": \"No such customer\"}\n30\t        self.saved[id] = {**self.saved[id], **clean(body)}\n31\t        return 200, self.saved[id]\n32\t",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "shop/shipping.py"
+     },
+     "result": "1\t\"\"\"Shipping zones and prices.\"\"\"\n2\t\n3\tZONES = {\"berlin\": \"A\", \"munich\": \"B\", \"hamburg\": \"B\"}\n4\tPRICES = {\"A\": 4, \"B\": 6, \"C\": 9}\n5\t\n6\t\n7\tdef zone_of(address):\n8\t    return ZONES.get(address.get(\"city\").strip().lower(), \"C\")\n9\t\n10\t\n11\tdef quote(customers, id):\n12\t    status, customer = customers.read({}, id)\n13\t    if status != 200:\n14\t        return status, customer\n15\t    zone = zone_of(customer[\"address\"])\n16\t    return 200, {\"zone\": zone, \"price\": PRICES[zone]}\n17\t",
+     "failed": false
+    },
+    {
+     "name": "Read",
+     "input": {
+      "file_path": "shop/app.py"
+     },
+     "result": "1\t\"\"\"Finds the handler for a request.\"\"\"\n2\t\n3\timport re\n4\timport sys\n5\timport traceback\n6\t\n7\tfrom .customers import Customers\n8\tfrom .shipping import quote\n9\t\n10\t\n11\tclass App:\n12\t    def __init__(self):\n13\t        customers = Customers()\n14\t        self.routes = [\n15\t            (\"POST\", \"/api/customers\", customers.add),\n16\t            (\"GET\", \"/api/customers/{id}\", customers.read),\n17\t            (\"PATCH\", \"/api/customers/{id}\", customers.change),\n18\t            (\"GET\", \"/api/customers/{id}/shipping\", lambda body, id: quote(customers, id)),\n19\t        ]\n20\t\n21\t    def handle(self, method, path, body=None):\n22\t        \"\"\"Return the status and the answer.\"\"\"\n23\t        for wanted, route, work in self.routes:\n24\t            found = re.fullmatch(route.replace(\"{id}\", r\"(?P<id>\\d+)\"), path)\n25\t            if found and wanted == method:\n26\t                try:\n27\t                    return work(body or {}, **found.groupdict())\n28\t                except Exception as error:\n29\t                    log_error(method, route, error)\n30\t                    return 500, {\"error\": \"Something went wrong\"}\n31\t        return 404, {\"error\": \"Not found\"}\n32\t\n33\t\n34\tdef log_error(method, route, error):\n35\t    \"\"\"The error's message can hold customer data, so only its type and place are logged.\"\"\"\n36\t    print(f\"500 on {method} {route}\", file=sys.stderr)\n37\t    for frame in traceback.extract_tb(error.__traceback__):\n38\t        name = \"/\".join(frame.filename.split(\"/\")[-2:])\n39\t        print(f'  File \"{name}\", line {frame.lineno}, in {frame.name}', file=sys.stderr)\n40\t    print(type(error).__name__, file=sys.stderr)\n41\t",
+     "failed": false
+    },
+    {
+     "name": "Grep",
+     "input": {
+      "pattern": ".*",
+      "glob": "{tests/**,*.md,*.toml,*.cfg}",
+      "output_mode": "content"
+     },
+     "result": "README.md:1:# Shop\nREADME.md:2:\nREADME.md:3:A small API for customers and shipping prices, in plain Python with no packages.\nREADME.md:4:\nREADME.md:5:- `shop/app.py`: finds the handler for a request, and logs server errors\nREADME.md:6:- `shop/customers.py`: add, read and change customers\nREADME.md:7:- `shop/shipping.py`: shipping zones and prices\nREADME.md:8:\nREADME.md:9:Run the tests with `python -m unittest discover -s tests -t .`\ntests/test_customers.py:1:import unittest\ntests/test_customers.py:2:\ntests/test_customers.py:3:from shop.app import App\ntests/test_customers.py:4:\ntests/test_customers.py:5:\ntests/test_customers.py:6:class CustomersTest(unittest.TestCase):\ntests/test_customers.py:7:    def test_a_customer_can_be_added_changed_and_read(self):\ntests/test_customers.py:8:        app = App()\ntests/test_customers.py:9:        status, customer = app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\ntests/test_customers.py:10:        self.assertEqual(status, 201)\ntests/test_customers.py:11:        app.handle(\"PATCH\", f\"/api/customers/{customer['id']}\", {\"name\": \"Ada L\"})\ntests/test_customers.py:12:        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}\")[1][\"name\"], \"Ada L\")\ntests/test_customers.py:13:        self.assertEqual(app.handle(\"GET\", f\"/api/customers/{customer['id']}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\ntests/test_customers.py:14:\ntests/test_customers.py:15:    def test_a_city_is_needed(self):\ntests/test_customers.py:16:        self.assertEqual(App().handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\"})[0], 400)",
+     "failed": false
+    },
+    {
+     "name": "Write",
+     "input": {
+      "file_path": "tests/test_shipping_after_address_change.py",
+      "content": "import unittest\n\nfrom shop.app import App\n\n\nclass ShippingAfterAddressChangeTest(unittest.TestCase):\n    def setUp(self):\n        self.app = App()\n        status, customer = self.app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\n        self.assertEqual(status, 201)\n        self.path = f\"/api/customers/{customer['id']}\"\n\n    def test_shipping_still_has_a_price_after_only_the_street_changes(self):\n        self.app.handle(\"PATCH\", self.path, {\"address\": {\"street\": \"Main 2\"}})\n        self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n        self.assertEqual(self.app.handle(\"GET\", self.path)[1][\"address\"], {\"street\": \"Main 2\", \"city\": \"Berlin\"})\n\n    def test_a_change_cannot_remove_the_city(self):\n        for address in (None, {\"city\": None}, {\"city\": \"\"}):\n            with self.subTest(address=address):\n                status, _ = self.app.handle(\"PATCH\", self.path, {\"address\": address})\n                self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n                self.assertEqual(status, 400)\n"
+     },
+     "result": "File created successfully at: tests/test_shipping_after_address_change.py (file state is current in your context — no need to Read it back)",
+     "failed": false
+    },
+    {
+     "name": "mcp__app__run_tests",
+     "input": {
+      "file": "tests/test_shipping_after_address_change.py"
+     },
+     "result": "Exit code 1\n$ python -m unittest tests/test_shipping_after_address_change.py\n500 on GET /api/customers/{id}/shipping\n  File \"shop/app.py\", line 27, in handle\n  File \"shop/app.py\", line 18, in <lambda>\n  File \"shop/shipping.py\", line 15, in quote\n  File \"shop/shipping.py\", line 8, in zone_of\nAttributeError\nF500 on GET /api/customers/{id}/shipping\n  File \"shop/app.py\", line 27, in handle\n  File \"shop/app.py\", line 18, in <lambda>\n  File \"shop/shipping.py\", line 15, in quote\n  File \"shop/shipping.py\", line 8, in zone_of\nAttributeError\nFF500 on GET /api/customers/{id}/shipping\n  File \"shop/app.py\", line 27, in handle\n  File \"shop/app.py\", line 18, in <lambda>\n  File \"shop/shipping.py\", line 15, in quote\n  File \"shop/shipping.py\", line 8, in zone_of\nAttributeError\nF\n======================================================================\nFAIL: test_a_change_cannot_remove_the_city (tests.test_shipping_after_address_change.ShippingAfterAddressChangeTest.test_a_change_cannot_remove_the_city) (address=None)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tests/test_shipping_after_address_change.py\", line 22, in test_a_change_cannot_remove_the_city\n    self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\nAssertionError: Tuples differ: (500, {'error': 'Something went wrong'}) != (200, {'zone': 'A', 'price': 4})\n\nFirst differing element 0:\n500\n200\n\n- (500, {'error': 'Something went wrong'})\n+ (200, {'price': 4, 'zone': 'A'})\n\n======================================================================\nFAIL: test_a_change_cannot_remove_the_city (tests.test_shipping_after_address_change.ShippingAfterAddressChangeTest.test_a_change_cannot_remove_the_city) (address={'city': None})\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tests/test_shipping_after_address_change.py\", line 22, in test_a_change_cannot_remove_the_city\n    self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\nAssertionError: Tuples differ: (500, {'error': 'Something went wrong'}) != (200, {'zone': 'A', 'price': 4})\n\nFirst differing element 0:\n500\n200\n\n- (500, {'error': 'Something went wrong'})\n+ (200, {'price': 4, 'zone': 'A'})\n\n======================================================================\nFAIL: test_a_change_cannot_remove_the_city (tests.test_shipping_after_address_change.ShippingAfterAddressChangeTest.test_a_change_cannot_remove_the_city) (address={'city': ''})\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tests/test_shipping_after_address_change.py\", line 22, in test_a_change_cannot_remove_the_city\n    self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\nAssertionError: Tuples differ: (200, {'zone': 'C', 'price': 9}) != (200, {'zone': 'A', 'price': 4})\n\nFirst differing element 1:\n{'zone': 'C', 'price': 9}\n{'zone': 'A', 'price': 4}\n\n- (200, {'price': 9, 'zone': 'C'})\n?                 ^           ^\n\n+ (200, {'price': 4, 'zone': 'A'})\n?                 ^           ^\n\n\n======================================================================\nFAIL: test_shipping_still_has_a_price_after_only_the_street_changes (tests.test_shipping_after_address_change.ShippingAfterAddressChangeTest.test_shipping_still_has_a_price_after_only_the_street_changes)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"tests/test_shipping_after_address_change.py\", line 15, in test_shipping_still_has_a_price_after_only_the_street_changes\n    self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\nAssertionError: Tuples differ: (500, {'error': 'Something went wrong'}) != (200, {'zone': 'A', 'price': 4})\n\nFirst differing element 0:\n500\n200\n\n- (500, {'error': 'Something went wrong'})\n+ (200, {'price': 4, 'zone': 'A'})\n\n----------------------------------------------------------------------\nRan 2 tests in 0.002s\n\nFAILED (failures=4)\n\n",
+     "failed": false
+    },
+    {
+     "name": "Edit",
+     "input": {
+      "replace_all": false,
+      "file_path": "shop/customers.py",
+      "old_string": "        self.saved[id] = {**self.saved[id], **clean(body)}\n",
+      "new_string": "        changes = clean(body)\n        if \"address\" in changes:\n            if changes[\"address\"] is not None:\n                changes[\"address\"] = {**self.saved[id][\"address\"], **changes[\"address\"]}\n            if not (changes[\"address\"] or {}).get(\"city\"):\n                return 400, {\"error\": \"City is needed\"}\n        self.saved[id] = {**self.saved[id], **changes}\n"
+     },
+     "result": "The file shop/customers.py has been updated successfully. (file state is current in your context — no need to Read it back)",
+     "failed": false
+    },
+    {
+     "name": "mcp__app__run_tests",
+     "input": {
+      "file": ""
+     },
+     "result": "Exit code 0\n$ python -m unittest discover -s tests -t .\n....\n----------------------------------------------------------------------\nRan 4 tests in 0.001s\n\nOK\n\n",
+     "failed": false
+    }
+   ],
+   "files": {
+    "shop/customers.py": "\"\"\"Customers, kept in memory.\"\"\"\n\nFIELDS = (\"name\", \"email\", \"address\")\n\n\ndef clean(body):\n    \"\"\"Keep only the fields we know.\"\"\"\n    return {field: body[field] for field in FIELDS if field in body}\n\n\nclass Customers:\n    def __init__(self):\n        self.saved = {}\n\n    def add(self, body):\n        if not body.get(\"name\") or not (body.get(\"address\") or {}).get(\"city\"):\n            return 400, {\"error\": \"Name and city are needed\"}\n        customer = {\"id\": str(len(self.saved) + 1), **clean(body)}\n        self.saved[customer[\"id\"]] = customer\n        return 201, customer\n\n    def read(self, body, id):\n        if id not in self.saved:\n            return 404, {\"error\": \"No such customer\"}\n        return 200, self.saved[id]\n\n    def change(self, body, id):\n        if id not in self.saved:\n            return 404, {\"error\": \"No such customer\"}\n        changes = clean(body)\n        if \"address\" in changes:\n            if changes[\"address\"] is not None:\n                changes[\"address\"] = {**self.saved[id][\"address\"], **changes[\"address\"]}\n            if not (changes[\"address\"] or {}).get(\"city\"):\n                return 400, {\"error\": \"City is needed\"}\n        self.saved[id] = {**self.saved[id], **changes}\n        return 200, self.saved[id]\n",
+    "tests/test_shipping_after_address_change.py": "import unittest\n\nfrom shop.app import App\n\n\nclass ShippingAfterAddressChangeTest(unittest.TestCase):\n    def setUp(self):\n        self.app = App()\n        status, customer = self.app.handle(\"POST\", \"/api/customers\", {\"name\": \"Ada\", \"address\": {\"street\": \"Main 1\", \"city\": \"Berlin\"}})\n        self.assertEqual(status, 201)\n        self.path = f\"/api/customers/{customer['id']}\"\n\n    def test_shipping_still_has_a_price_after_only_the_street_changes(self):\n        self.app.handle(\"PATCH\", self.path, {\"address\": {\"street\": \"Main 2\"}})\n        self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n        self.assertEqual(self.app.handle(\"GET\", self.path)[1][\"address\"], {\"street\": \"Main 2\", \"city\": \"Berlin\"})\n\n    def test_a_change_cannot_remove_the_city(self):\n        for address in (None, {\"city\": None}, {\"city\": \"\"}):\n            with self.subTest(address=address):\n                status, _ = self.app.handle(\"PATCH\", self.path, {\"address\": address})\n                self.assertEqual(self.app.handle(\"GET\", f\"{self.path}/shipping\"), (200, {\"zone\": \"A\", \"price\": 4}))\n                self.assertEqual(status, 400)\n"
+   },
+   "output": {
+    "fixed": true,
+    "reason_not_fixed": null,
+    "title": "Keep the city when only part of an address changes",
+    "cause": "PATCH /api/customers/{id} replaced the whole saved address with the one sent. Changing only the street dropped the city. PATCH also accepted an address or city set to null. The next shipping request then called .strip() on None in zone_of and failed with an AttributeError. Tests reproduced this at the same line as production. The PATCH that production received is not in the logs, so its exact content is unknown.",
+    "changes": [
+     "shop/customers.py: PATCH now merges the sent address into the saved one, so fields that were not sent are kept.",
+     "shop/customers.py: PATCH answers 400 and saves nothing if the change would leave no city. POST already refuses a customer without a city.",
+     "tests/test_shipping_after_address_change.py: new tests for changing only the street, and for an address or city that is null or empty. They failed before the fix. All 4 tests pass now."
+    ],
+    "risks": [
+     "This changes how stored data is updated. A client that sends a new address without some old fields now keeps those old fields. For example, sending only a new city keeps the old street. Please confirm that this is what you want.",
+     "PATCH has a stricter input check. Clients that send a null address, or a null or empty city, now get 400 instead of 200.",
+     "Customers already saved without a city still fail on the shipping route until their city is set. Customers are kept only in memory, so a restart clears them all.",
+     "A city that is not text, such as a number, is still accepted by POST and PATCH, and from the code it would still fail in zone_of. I left this out because it is a separate input check.",
+     "An address that is not an object, such as plain text, now makes the PATCH itself fail with a 500. Before, it was saved and the later shipping request failed. POST already fails on such an address."
+    ]
+   },
+   "cost_usd": 0.1252,
+   "turns": 11,
+   "seconds": 23
+  }
+ ]
+}

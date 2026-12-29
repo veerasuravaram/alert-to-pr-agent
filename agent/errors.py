@@ -34,7 +34,7 @@ def short(error_type: str) -> str:
 # Test tools end with a line such as: 1 failed, 2 passed · # fail 1 · Tests run: 3, Failures: 1 · FAIL shop/api
 RESULT = re.compile(
     r"\d+ (?:passed|failed|passing|failing|errors?|pass|fail|tests?|runs?|examples?)\b"
-    r"|(?:pass|fail)\w*:? +\d+|Tests run: \d|test result: |^(?:ok|FAIL)\s+\S", re.I | re.M)
+    r"|(?:pass|fail)\w*:? +\d+|Tests run: \d|test result: |^(?:ok|FAIL)\s+\S|^(?:OK|FAILED)(?: \(.*\))?$", re.I | re.M)
 START = "$ "
 
 
@@ -44,6 +44,8 @@ def summary(output: str) -> str:
     for part in re.split(rf"^{re.escape(START)}", output, flags=re.M):
         lines = [line.strip().strip("=# ") for line in part.splitlines() if RESULT.search(line)]
         counts = [line for line in lines if re.fullmatch(r"(?:\S )?(?:pass|fail) \d+", line)]
-        if lines:
+        if len(lines) > 1 and re.fullmatch(r"(?:OK|FAILED)(?: \(.*\))?", lines[-1]):  # Python's unittest
+            found.append(f"{lines[-2]}: {lines[-1]}")
+        elif lines:
             found.append(", ".join(counts[-2:]) if counts else lines[-1][:200])
     return "; ".join(found) or "no summary line"

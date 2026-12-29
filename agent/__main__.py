@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from . import coding, deeper, devops, pulls, release
+from . import coding, deeper, demo, devops, pulls, release
 from .config import ROOT, ConfigError, Settings, load_env_file
 from .incidents import IN_PROGRESS, Incidents
 from .locks import hold
@@ -15,6 +15,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m agent")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("watch", help="check Grafana for production errors")
+    commands.add_parser("demo", help="replay a recorded incident: no keys, services or cost")
     commands.add_parser("incidents", help="list incidents")
     again = commands.add_parser("investigate", help="investigate an incident again (costs money)")
     again.add_argument("id", type=int)
@@ -28,6 +29,8 @@ def main() -> None:
     commands.add_parser("close", help="close an incident").add_argument("id", type=int)
     args = parser.parse_args()
 
+    if args.command == "demo":
+        sys.exit(0 if demo.run() else 1)
     load_env_file(ROOT / ".env")
     try:
         settings = Settings.from_env()

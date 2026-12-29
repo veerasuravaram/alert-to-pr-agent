@@ -124,6 +124,7 @@ def test_errors_are_found_in_every_format(text, file):
     ("$ go test\nFAIL\tshop/api\t0.2s\n", "FAIL\tshop/api\t0.2s"),
     ("$ mvn\n[ERROR] Tests run: 3, Failures: 1, Errors: 0\n", "[ERROR] Tests run: 3, Failures: 1, Errors: 0"),
     ("$ a\n1 passed\n$ b\n5 passing\n", "1 passed; 5 passing"),
+    ("$ a\nRan 2 tests in 0.1s\n\nFAILED (failures=1)\n", "Ran 2 tests in 0.1s: FAILED (failures=1)"),
     ("nothing", "no summary line"),
 ])
 def test_the_result_line_is_found(output, wanted):

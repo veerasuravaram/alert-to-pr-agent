@@ -12,6 +12,21 @@ jobs:
   tests:
     runs-on: macos-26-intel # The sandbox needs macOS, and Arm Macs are often unavailable
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: # Parts that run at the same time. The last one runs every file that isn't named above it.
+        include:
+          - part: technologies
+            files: tests/test_stacks.py
+          - part: checks
+            files: tests/test_workspace.py tests/test_deeper.py
+          - part: pull requests and releases
+            files: tests/test_pulls.py tests/test_release.py
+          - part: everything else
+            files: >-
+              tests --ignore=tests/test_stacks.py --ignore=tests/test_workspace.py --ignore=tests/test_deeper.py
+              --ignore=tests/test_pulls.py --ignore=tests/test_release.py
+    name: ${{ matrix.part }}
     env:
       UV_PYTHON: "3.12"
       UV_PYTHON_PREFERENCE: only-managed
@@ -27,4 +42,4 @@ jobs:
       - run: uv sync --frozen
         env:
           OPENSSL_DIR: /usr/local/opt/openssl@3 # cryptography has no ready-made build for Intel Macs
-      - run: uv run --frozen pytest -q
+      - run: uv run --frozen pytest -q ${{ matrix.files }}

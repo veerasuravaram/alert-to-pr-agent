@@ -4,7 +4,23 @@
 
 Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. They work with web apps of any size and in any language, and run on your own computer.
 
-**See it work:** [this pull request](https://github.com/veerasuravaram/order-management/pull/1) was opened by the agents 1 minute 43 seconds after an error in the [demo app](https://github.com/veerasuravaram/order-management), for about $0.27 in Claude usage. The bug was added on purpose. Eleven seconds after a person approved the fix, it was merged and running in the demo's production copy.
+![A 75-second recording of a real incident: an alert fires, the agents investigate and fix the error, a pull request opens, a person approves it, and the fix goes live](docs/demo.gif)
+
+This is a real incident, rebuilt from its recorded trace with the waiting time cut. It became [this pull request](https://github.com/veerasuravaram/order-management/pull/1) in the [demo app](https://github.com/veerasuravaram/order-management), 1 minute 43 seconds after the error and for about $0.27 in Claude usage. The bug was added on purpose.
+
+## Try it in a minute
+
+No keys, no Grafana, no GitHub and no cost. You need a Mac with git and [uv](https://docs.astral.sh/uv/).
+
+```sh
+git clone https://github.com/veerasuravaram/alert-to-pr-agent
+cd alert-to-pr-agent
+uv run python -m agent demo
+```
+
+It replays a recorded run on the small app in [`demo/app`](demo/app). Claude's answers are the recording. The rest really happens on your computer: tests run in the sandbox, code checks the cause and refuses a bad fix, and the approval rules decide.
+
+## How it fits together
 
 ```mermaid
 flowchart TD
@@ -28,9 +44,30 @@ flowchart TD
 
 Only the two agents and the deeper investigation use AI. Normal code does everything else, including the approval check and the merge. Each incident is one OpenTelemetry trace, with every tool call, token count and cost.
 
-**Jump to:** [Run it](#run-it) · [How it works](#how-it-works) · [Unclear causes](#when-the-cause-is-unclear) · [Get told about pull requests](#get-told-about-pull-requests) · [Your app](#what-it-expects-from-your-app) · [Settings](#settings) · [Safety](#safety) · [Limits](#limits)
+**Jump to:** [Results](#results) · [Run it](#run-it) · [How it works](#how-it-works) · [Unclear causes](#when-the-cause-is-unclear) · [Get told about pull requests](#get-told-about-pull-requests) · [Your app](#what-it-expects-from-your-app) · [Settings](#settings) · [Safety](#safety) · [Limits](#limits)
 
 Built with Python, the Claude Agent SDK, the official Grafana and GitHub MCP servers, OpenTelemetry and SQLite.
+
+## Results
+
+These runs used real Claude (Opus 5.6) on 29 December 2026. They are the first production incident, and every complete run since the deeper investigation was added. Runs of a single step aren't counted. Every bug was planted. The samples are small, so read them as examples, not as success rates.
+
+| App and problem | Runs | Outcome | Time | Cost per run |
+| --- | --- | --- | --- | --- |
+| Order app in production, division by zero | 1 | Fixed, approved by a person and released | 1 min 43 s to the pull request | $0.27 |
+| Order app, two parts of the code disagree on a name | 3 | 3 fixed. Each was unclear at first, then proven | 1 min 46 s to 2 min 26 s | $0.60 to $0.64 |
+| Order app, out-of-date data in memory | 1 | Fixed | 1 min 20 s | $0.55 |
+| Node API in a repo of 5,000 files | 1 | Fixed. Unclear at first, then proven | 2 min 51 s | $0.62 |
+| Small Python app, used in the demo | 1 | Fixed. Unclear at first, then proven | 1 min 9 s | $0.42 |
+| Small Java app | 2 | 1 fixed. 1 failed, because the sandbox blocked Java. That bug is now corrected | about 1 min | $0.14 and $0.23 |
+| Error with no trace or stack trace | 1 | Stayed unclear, as it should. Report only | 1 min 40 s | $0.64 |
+| Alert that named the wrong error type | 1 | The mismatch was noticed. Report only | 1 min 22 s | $0.47 |
+
+Each of the 8 fixes passed the checks at the first attempt. A person has reviewed only the first one.
+
+**Bad fixes.** Claude's fixes were never refused in these runs, so [ten kinds of bad fix](tests/test_bad_fixes.py) were written by hand, for a Python app and a Node app. All 20 are refused: changed or deleted tests, changed test settings, no new test, a test that proves nothing, a fix that doesn't work or breaks something else, and a leaked key.
+
+**What the checks can't see.** A fix can hide the error and give a wrong answer. If its own test expects that wrong answer, it passes. This is why a person reviews every change.
 
 ## Run it
 
@@ -43,6 +80,7 @@ uv run python -m agent watch
 
 | Command | What it does |
 | --- | --- |
+| `uv run python -m agent demo` | Replays a recorded incident. Needs no settings and costs nothing |
 | `uv run python -m agent watch` | Checks for alerts every minute, then investigates and fixes new incidents, which costs money. Stop it with Ctrl+C |
 | `uv run python -m agent incidents` | Lists incidents, with their status and cost |
 | `uv run python -m agent report 1` | Shows the report for incident 1, and its fix |
@@ -332,7 +370,9 @@ agent/
   notify.py                    Messages to you. Add Slack or email here
   privacy.py  tracing.py       Removes private data, and records each step
   locks.py                     Keeps two programs from disturbing each other
-tests/                         Run without network, keys or cost
+  demo.py                      Replays a recorded incident
+demo/                          The recording, and the small app it was made with
+tests/                         Run without keys or cost
 ```
 
 Full traces are also kept in `data/traces.jsonl`, because Grafana cuts values longer than 2,048 bytes.
