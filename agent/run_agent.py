@@ -25,7 +25,7 @@ class Run:
     problem: str | None = None  # Why there is no output, in words for the user.
     cost_usd: float = 0
     cost_known: bool = False
-    seen: list[str] = field(default_factory=list)  # Everything the tools returned.
+    seen: list[str] = field(default_factory=list)  # Everything our MCP tools returned.
 
 
 def why_it_stopped(message: ResultMessage) -> str | None:
@@ -42,7 +42,7 @@ def why_it_stopped(message: ResultMessage) -> str | None:
     if message.is_error or message.subtype != "success":
         return f"the agent stopped early ({message.subtype})"
     if not isinstance(message.structured_output, dict):
-        return "it gave no report in the expected form"
+        return "it gave no answer in the expected form"
     return None
 
 

@@ -89,7 +89,8 @@ def investigate(
     retry: bool = False, ask=query,
 ) -> bool:
     """Write the report for one incident. Return False if there is none."""
-    incident = incidents.claim(incident_id, retry)
+    allowed = ("open", "reported", "ready_for_fix", "fix_ready", "failed") if retry else ("open",)
+    incident = incidents.claim(incident_id, "investigating", allowed)
     if incident is None:
         say(f"Incident {incident_id} can't be investigated: it is missing, closed or in progress.")
         return False

@@ -90,6 +90,7 @@ def test_the_watcher_keeps_going_when_grafana_is_down(settings, incidents, monke
         if not answers:
             raise KeyboardInterrupt
 
+    monkeypatch.setattr(watch_module, "work", lambda *_: None)
     monkeypatch.setattr(watch_module, "check", fake_check)
     monkeypatch.setattr(watch_module.time, "sleep", fake_sleep)
     with pytest.raises(KeyboardInterrupt):

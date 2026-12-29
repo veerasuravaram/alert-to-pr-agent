@@ -1,14 +1,16 @@
 """Checks Grafana for active alerts, and opens one incident per problem."""
 
+import threading
 import time
 from dataclasses import asdict
 
-from . import devops, grafana
+from . import coding, devops, grafana
 from .alerts import active_problems
 from .config import Settings
 from .grafana import GrafanaError
 from .incidents import Incidents
 from .notify import say
+from .privacy import redact
 from .tracing import record_tool, traceparent
 
 
@@ -36,10 +38,37 @@ def check(settings: Settings, incidents: Incidents, tracer, read=grafana.read_ru
     return opened
 
 
+def next_step(settings: Settings, incidents: Incidents, tracer) -> bool:
+    """Do the next waiting piece of work. Return False if there is none."""
+    if waiting := incidents.with_status("open"):
+        devops.investigate(settings, incidents, tracer, waiting[0])
+    elif waiting := incidents.with_status("ready_for_fix"):
+        coding.fix(settings, incidents, tracer, waiting[0])
+    else:
+        return False
+    return True
+
+
+def work(settings: Settings, incidents: Incidents, tracer) -> None:
+    """Handle incidents one at a time, forever."""
+    while True:
+        try:
+            busy = next_step(settings, incidents, tracer)
+        except Exception as error:  # One bad incident must not end the watch.
+            say(f"A step failed unexpectedly: {type(error).__name__}: {redact(str(error))[:300]}")
+            for incident_id in incidents.release_unfinished():
+                say(f"Incident {incident_id} needs you.")
+            busy = False
+        if not busy:
+            time.sleep(1)
+
+
 def watch(settings: Settings, incidents: Incidents, tracer) -> None:
     for incident_id in incidents.release_unfinished():
         say(f"Incident {incident_id} was interrupted. To try again: python -m agent investigate {incident_id}")
     say(f"Checking Grafana every {settings.poll_seconds} seconds. Press Ctrl+C to stop.")
+    # Fixing takes longer than an alert stays active, so it runs beside the checks.
+    threading.Thread(target=work, args=(settings, incidents, tracer), daemon=True).start()
     problem_reading = None
     while True:
         started = time.monotonic()
@@ -52,8 +81,4 @@ def watch(settings: Settings, incidents: Incidents, tracer) -> None:
             if str(error) != problem_reading:  # Say it once, not every minute.
                 say(f"Can't check for alerts, will keep trying: {error}")
             problem_reading = str(error)
-        # One at a time, so that Grafana is checked again before the next one. Each has a time
-        # limit shorter than the 5 minutes that an alert stays active, so none is missed.
-        if waiting := incidents.with_status("open"):
-            devops.investigate(settings, incidents, tracer, waiting[0])
         time.sleep(max(0, settings.poll_seconds - (time.monotonic() - started)))

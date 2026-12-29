@@ -241,29 +241,25 @@ def test_an_older_database_is_upgraded(tmp_path):
     assert (row["title"], row["spent_usd"], row["report"]) == ("kept", 0, None)
 
 
-def test_the_watcher_investigates_one_at_a_time_and_flags_interrupted_ones(
-    settings, incidents, tracer, monkeypatch, capsys
-):
-    for problem in active_problems(rule(alert(), alert(route="/b"), alert(route="/c"))):
+def test_waiting_work_is_done_one_step_at_a_time(settings, incidents, tracer, monkeypatch):
+    for problem in active_problems(rule(alert(), alert(route="/b"))):
         incidents.open(problem, "x")
-    incidents.claim(1)  # As if the program was stopped halfway.
     order = []
 
-    def fake_investigate(settings, incidents, tracer, incident_id):
-        order.append(incident_id)
-        incidents.finish(incident_id, "reported", 0, None)
+    def fake(name, status):
+        def step(settings, incidents, tracer, incident_id):
+            order.append((name, incident_id))
+            incidents.finish(incident_id, status, 0, None)
+        return step
 
-    def fake_check(*_):
-        order.append("check")
+    monkeypatch.setattr(watch_module.devops, "investigate", fake("investigate", "ready_for_fix"))
+    monkeypatch.setattr(watch_module.coding, "fix", fake("fix", "fix_ready"))
+    while watch_module.next_step(settings, incidents, tracer):
+        pass
+    assert order == [("investigate", 1), ("investigate", 2), ("fix", 1), ("fix", 2)]
 
-    def fake_sleep(_):
-        if len(order) >= 5:
-            raise KeyboardInterrupt
 
-    monkeypatch.setattr(watch_module.devops, "investigate", fake_investigate)
-    monkeypatch.setattr(watch_module, "check", fake_check)
-    monkeypatch.setattr(watch_module.time, "sleep", fake_sleep)
-    with pytest.raises(KeyboardInterrupt):
-        watch_module.watch(settings, incidents, tracer)
-    assert order == ["check", 2, "check", 3, "check"]
-    assert "Incident 1 was interrupted" in capsys.readouterr().out
+def test_interrupted_work_is_flagged_and_not_repeated(incidents, incident):
+    incidents.claim(incident, "investigating", ("open",))
+    assert incidents.release_unfinished() == [incident]
+    assert incidents.all()[0]["status"] == "failed"

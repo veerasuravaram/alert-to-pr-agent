@@ -1,6 +1,8 @@
 """Remembers incidents, so that one problem is handled once.
 
-Status: open -> investigating -> ready_for_fix, reported or failed -> closed
+Status: open -> investigating -> ready_for_fix, reported or failed
+        ready_for_fix -> fixing -> fix_ready or failed
+        any of these -> closed
 """
 
 import json
@@ -27,7 +29,8 @@ CREATE TABLE IF NOT EXISTS incidents (
     last_seen_at TEXT NOT NULL,
     closed_at TEXT,
     spent_usd REAL NOT NULL DEFAULT 0,
-    report TEXT
+    report TEXT,
+    fix TEXT
 );
 -- The database itself refuses a second open incident for the same problem.
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_problem
@@ -54,12 +57,14 @@ class Incidents:
     @staticmethod
     def _prepare(db) -> None:
         db.executescript(SCHEMA)
-        # Databases made before the DevOps agent existed lack these two columns.
+        # Databases made before the DevOps agent existed lack these columns.
         columns = {row["name"] for row in db.execute("PRAGMA table_info(incidents)")}
         if "spent_usd" not in columns:
             db.execute("ALTER TABLE incidents ADD COLUMN spent_usd REAL NOT NULL DEFAULT 0")
         if "report" not in columns:
             db.execute("ALTER TABLE incidents ADD COLUMN report TEXT")
+        if "fix" not in columns:
+            db.execute("ALTER TABLE incidents ADD COLUMN fix TEXT")
 
     def seen_again(self, problem: Problem) -> int | None:
         """If the problem already has an open incident, note the time and return its ID."""
@@ -87,15 +92,27 @@ class Incidents:
         )
         return row["id"] if row else None
 
-    def claim(self, incident_id: int, retry: bool = False) -> sqlite3.Row | None:
-        """Start investigating. Only one caller can claim an incident."""
-        allowed = "status NOT IN ('investigating', 'closed')" if retry else "status = 'open'"
+    def claim(self, incident_id: int, new_status: str, allowed: tuple[str, ...]) -> sqlite3.Row | None:
+        """Start work on an incident. Only one caller can claim it."""
+        marks = ", ".join("?" * len(allowed))
         return self._run(
             lambda db: db.execute(
-                f"UPDATE incidents SET status = 'investigating' WHERE id = ? AND {allowed} RETURNING *",
-                (incident_id,),
+                f"UPDATE incidents SET status = ? WHERE id = ? AND status IN ({marks}) RETURNING *",
+                (new_status, incident_id, *allowed),
             ).fetchone()
         )
+
+    def add_cost(self, incident_id: int, usd: float) -> None:
+        """Save the cost at once, so that stopping the program can't lose it."""
+        self._run(lambda db: db.execute(
+            "UPDATE incidents SET spent_usd = spent_usd + ? WHERE id = ?", (usd, incident_id)
+        ))
+
+    def finish_fix(self, incident_id: int, status: str, fix: dict | None) -> None:
+        self._run(lambda db: db.execute(
+            "UPDATE incidents SET status = ?, fix = COALESCE(?, fix) WHERE id = ?",
+            (status, json.dumps(fix) if fix else None, incident_id),
+        ))
 
     def finish(self, incident_id: int, status: str, spent_usd: float, report: dict | None) -> None:
         self._run(
@@ -115,10 +132,10 @@ class Incidents:
         return [row["id"] for row in rows]
 
     def release_unfinished(self) -> list[int]:
-        """Mark investigations that a stopped program left behind. They aren't retried."""
+        """Mark work that a stopped program left behind. It isn't retried."""
         rows = self._run(
             lambda db: db.execute(
-                "UPDATE incidents SET status = 'failed' WHERE status = 'investigating' RETURNING id"
+                "UPDATE incidents SET status = 'failed' WHERE status IN ('investigating', 'fixing') RETURNING id"
             ).fetchall()
         )
         return [row["id"] for row in rows]

@@ -5,6 +5,8 @@ import re
 
 SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|HEADERS")
 
+KEYS = re.compile(r"\b(?:sk-ant-|glsa_|glc_|gh[pousr]_|github_pat_)[\w-]+|-----BEGIN [A-Z ]*PRIVATE KEY")
+
 PATTERNS = [
     (re.compile(r"\b(?:sk-ant-|glsa_|glc_|gh[pousr]_|github_pat_)[\w-]+"), "<key>"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S), "<key>"),

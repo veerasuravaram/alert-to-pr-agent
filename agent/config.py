@@ -43,6 +43,7 @@ class Settings:
     otlp_endpoint: str
     data_dir: Path
     model: str
+    app_repo: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -63,4 +64,6 @@ class Settings:
             otlp_endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "http://localhost:4318",
             data_dir=Path(os.environ.get("DATA_DIR") or ROOT / "data"),
             model=os.environ.get("AGENT_MODEL") or "claude-opus-5-6",
+            app_repo=os.environ.get("APP_REPO")
+            or "https://github.com/veerasuravaram/order-management.git",
         )

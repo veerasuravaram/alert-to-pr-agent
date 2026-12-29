@@ -2,8 +2,8 @@ import argparse
 import json
 import sys
 
+from . import coding, devops
 from .config import ROOT, ConfigError, Settings, load_env_file
-from .devops import investigate
 from .incidents import Incidents
 from .report import render
 from .tracing import make_provider
@@ -16,6 +16,8 @@ def main() -> None:
     commands.add_parser("watch", help="check Grafana for production errors")
     commands.add_parser("incidents", help="list incidents")
     again = commands.add_parser("investigate", help="investigate an incident again (costs money)")
+    again.add_argument("id", type=int)
+    again = commands.add_parser("fix", help="try again to fix an incident (costs money)")
     again.add_argument("id", type=int)
     commands.add_parser("report", help="show an incident's report").add_argument("id", type=int)
     commands.add_parser("close", help="close an incident").add_argument("id", type=int)
@@ -40,14 +42,18 @@ def main() -> None:
         if not row or not row["report"]:
             sys.exit(f"There is no report for incident {args.id}.")
         print(render(row, json.loads(row["report"])))
+        if row["fix"]:
+            print("\n" + coding.render(json.loads(row["fix"])))
     else:
-        provider = make_provider(settings.otlp_endpoint)
+        provider = make_provider(settings.otlp_endpoint, settings.data_dir)
         try:
             tracer = provider.get_tracer("devops_agent")
             if args.command == "watch":
                 watch(settings, incidents, tracer)
-            elif not investigate(settings, incidents, tracer, args.id, retry=True):
-                sys.exit(1)
+            else:
+                step = coding.fix if args.command == "fix" else devops.investigate
+                if not step(settings, incidents, tracer, args.id, retry=True):
+                    sys.exit(1)
         except KeyboardInterrupt:
             print("Stopped.")
         finally:
