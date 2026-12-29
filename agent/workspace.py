@@ -249,13 +249,16 @@ class Workspace:
     def _sandboxed(self, stack: Stack, command: str) -> Outcome:
         programs = [shlex.split(text)[0] for text in (command, *stack.install)]
         tools = [path for name in programs if "/" not in name for path in sandbox.tool_folders(name)]
+        if home := sandbox.java_home():
+            inner = home.resolve()  # On a Mac, usually …/jdk-21.jdk/Contents/Home
+            tools.append(inner.parent.parent if inner.parent.name == "Contents" else inner)
         rules = Rules(
             readable=(self.root,), writable=(self.run_in,), tools=(*tools, *(Path(t).expanduser() for t in self.app.tools)),
             local_network=stack.local_network, local_ports=stack.local_ports, closed_ports=self.closed_ports,
         )
         env = {"PATH": sandbox.search_path(programs), **self._env(stack)}
-        if home := os.environ.get("JAVA_HOME"):
-            env["JAVA_HOME"] = home
+        if home:
+            env["JAVA_HOME"] = str(home)
         if "pytest" in command:
             env |= {"PYTHONPATH": str(self.root), "PYTEST_ADDOPTS": "-p agent_pytest_errors -p no:cacheprovider"}
         return sandbox.run(self._fill(command), self.run_in / stack.folder, rules, env, self.app.timeout)

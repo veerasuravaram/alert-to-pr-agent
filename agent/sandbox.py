@@ -95,6 +95,16 @@ def tool_folders(program: str) -> list[Path]:
     return paths
 
 
+def java_home() -> Path | None:
+    """Where Java is installed. It can be inside the home folder, and /usr/bin/java only passes work on to it."""
+    named = os.environ.get("JAVA_HOME")
+    if not named and Path("/usr/libexec/java_home").exists():
+        done = subprocess.run(["/usr/libexec/java_home"], capture_output=True, text=True, timeout=30)
+        named = done.stdout.strip() if done.returncode == 0 else ""
+    # Only a folder that really holds Java is opened to the tests.
+    return Path(named) if named and (Path(named) / "bin" / "java").is_file() else None
+
+
 def search_path(programs: list[str]) -> str:
     folders = [str(Path(found).parent) for program in programs if (found := shutil.which(program))]
     return ":".join(dict.fromkeys([*folders, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]))

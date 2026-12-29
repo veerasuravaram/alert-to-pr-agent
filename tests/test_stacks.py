@@ -363,3 +363,24 @@ def test_another_main_branch_and_a_long_history(tmp_path):
     assert "Start" in workspace.history(path="old") and "Change the report" not in workspace.history(path="old")
     with pytest.raises(WorkspaceError):
         Workspace(tmp_path, str(folder), 2).prepare()  # There is no main.
+
+
+def test_java_may_be_installed_in_the_home_folder(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    java = home / "tools/jdk-21.jdk/Contents/Home"
+    put(java, {"bin/java": "#!/bin/sh\necho this is java\n"})
+    (java / "bin/java").chmod(0o755)
+    put(home, {"private.txt": "secret text"})
+    monkeypatch.setattr("agent.sandbox.Path.home", lambda: home)
+    monkeypatch.setenv("JAVA_HOME", str(java))
+    folder = tmp_path / "shop"
+    put(folder, {"check.sh": '"$JAVA_HOME/bin/java"\ncat ' + str(home / "private.txt") + "\n"})
+    command("git", "init", "--quiet", "--initial-branch=main", cwd=folder)
+    commit(folder, "Start")
+    workspace = Workspace(tmp_path, str(folder), 1, stacks.App(stacks=(Stack("Java", "sh check.sh", "sh check.sh", ("*.java",)),)))
+    workspace.prepare()
+    output = workspace.tests(workspace.base).output
+    assert "this is java" in output and "secret text" not in output
+    # A wrong JAVA_HOME never opens a folder.
+    monkeypatch.setenv("JAVA_HOME", str(home))
+    assert "secret text" not in workspace.tests(workspace.base).output
