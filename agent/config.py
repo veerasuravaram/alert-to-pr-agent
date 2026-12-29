@@ -48,6 +48,10 @@ class Settings:
     github_app_id: str
     github_key_path: Path
     github_server: Path
+    approver: str
+    release_approved: bool
+    prod_dir: Path | None
+    prod_url: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -77,5 +81,9 @@ class Settings:
             github_key_path=Path(
                 os.environ.get("GITHUB_APP_PRIVATE_KEY_PATH") or "~/.config/devops-agent/github-app.pem"
             ).expanduser(),
+            approver=os.environ.get("APPROVER", ""),
+            release_approved=os.environ.get("RELEASE_APPROVED_PRS", "").strip().lower() == "true",
+            prod_dir=Path(os.environ["PROD_DIR"]).expanduser() if os.environ.get("PROD_DIR") else None,
+            prod_url=(os.environ.get("PROD_URL") or "http://127.0.0.1:8100").rstrip("/"),
             github_server=Path(os.environ.get("GITHUB_MCP_SERVER") or ROOT / "data/bin/github-mcp-server"),
         )

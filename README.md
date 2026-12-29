@@ -2,7 +2,7 @@
 
 Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. It runs on your own computer.
 
-**Built so far:** it watches one Grafana alert, opens one incident per problem, has Claude investigate it, and has a second agent fix the code in a separate copy of the app. It then prints the pull request, or opens it if you turn that on. Nothing is merged yet.
+**Built so far:** it watches one Grafana alert, opens one incident per problem, has Claude investigate it, and has a second agent fix the code in a separate copy of the app. It then prints the pull request, or opens it if you turn that on. Once you approve it on GitHub, normal code can merge it, restart production, and go back if the new version fails.
 
 ## Run it
 
@@ -19,6 +19,7 @@ uv run python -m agent watch
 | `uv run python -m agent fix 1` | Tries again to fix incident 1, within what is left of its limit |
 | `uv run python -m agent investigate 1` | Investigates incident 1 again, within what is left of its limit |
 | `uv run python -m agent pr 1` | Prints or opens the pull request for incident 1 |
+| `uv run python -m agent release 1` | Checks the pull request of incident 1, and releases it if you approved it |
 | `uv run python -m agent close 1` | Closes incident 1, so the same problem can open a new one |
 | `uv run pytest` | Runs the tests |
 
@@ -36,6 +37,8 @@ uv run python -m agent watch
 7. The coding agent takes a `ready_for_fix` incident. In a fresh copy of the app, it writes a test that reproduces the error, fixes the code and runs the tests.
 8. Normal code checks the fix. A refused fix goes back to the agent with the reasons, up to `MAX_FIX_ATTEMPTS` times. The status is then `fix_ready` or `failed`.
 9. Normal code writes the pull request and, if `CREATE_PRS=true`, opens it through the official GitHub MCP server. The status is then `pr_open`.
+10. Normal code watches the pull request. If you approve it and `RELEASE_APPROVED_PRS=true`, it merges, backs up the data, restarts production and checks it. The status is then `deployed`, or `rolled_back` if the new version failed.
+11. Ten minutes later, the incident is closed if the alert is clear.
 
 ## What a fix must pass
 
@@ -57,9 +60,17 @@ The agents sign in as a GitHub App, because you can't approve a pull request ope
 5. Download version 2.4.2 of the [GitHub MCP server](https://github.com/github/github-mcp-server/releases/tag/v2.4.2), check it against the checksums file, and put the program at `data/bin/github-mcp-server`.
 6. Set `CREATE_PRS=true` when you want real pull requests.
 
+## Set up releases
+
+1. In `.env`, set `APPROVER` to your GitHub username, and `PROD_DIR` and `PROD_URL` to the production copy of your app. It must be a git clone on this computer.
+2. On GitHub, add a branch rule for `main`: require a pull request with one approval, dismiss old approvals when new commits are pushed, and require approval of the most recent push. Don't let the GitHub App bypass it. This is a second lock, in case the agents' own check is ever wrong.
+3. Set `RELEASE_APPROVED_PRS=true` when you want approved pull requests to be released.
+
 ## What it expects from your app
 
 A Python server tested with pytest through uv, and pages tested with Bun. Each server error must be a log line in Loki with the fields `http_request_method`, `http_route`, `error_type`, `trace_id` and `exception_stacktrace`.
+
+To be released, it must start with `python -m server`, build its pages with `bun run build`, read its settings from its own `.env`, and keep its data in `data/app.db` and `data/uploads`. After each start, `/` and `/static/main.js` must answer 200, and `/api/items` must answer 401 without a login.
 
 ## Safety
 
@@ -68,7 +79,8 @@ A Python server tested with pytest through uv, and pages tested with Bun. Each s
 - The coding agent can edit files in its own copy of the app and run the tests. It has no shell or web access.
 - Tests run in a macOS sandbox: no network, no other programs, no keys, and no reading your home folder or changing files. This part needs a Mac.
 - Code checks each "clear" cause: the trace ID and code line must appear in what Grafana returned. If not, the cause counts as unclear.
-- The GitHub MCP server starts with one tool at a time, and never a tool that merges.
+- No AI can merge. One function in normal code does it, after checking that `APPROVER` approved the exact commit that was tested.
+- A failed release goes back to the previous version and the data from just before the update. Newer data is kept beside it. `main` keeps the bad change until you revert it.
 - Before a pull request is opened, the files on GitHub must match the checked fix exactly.
 - One problem gets one pull request. Only pull requests opened by the app itself count, so a stranger can't make it skip a problem.
 - AI text in a pull request can't mention people, add links or pictures, or close issues.

@@ -166,7 +166,8 @@ def test_an_interrupted_pull_request_can_be_tried_again(incidents, incident):
 
 
 def test_a_missing_app_key_keeps_the_fix(run, real, capsys):
-    settings = replace(real, app_repo="https://github.com/example/shop", github_app_id="123")
+    settings = replace(real, app_repo="https://github.com/example/shop", github_app_id="123",
+                       github_key_path=real.data_dir / "missing.pem")
     done, row = run(settings, connect=GitHub)
     assert not done and row["status"] == "fix_ready"
     assert "GitHub App key is not at" in capsys.readouterr().out

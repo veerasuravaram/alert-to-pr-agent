@@ -1,6 +1,7 @@
 """Uses GitHub through its official MCP server, signed in as the GitHub App.
 
-The server is started with only the tools listed here. None of them can merge.
+The server is started with one tool at a time. The merge tool is used in one place only,
+merge_if_approved, right after that function has checked the approval itself.
 """
 
 import json
@@ -12,11 +13,13 @@ import urllib.request
 import jwt
 from mcp import StdioServerParameters
 
+from .approval import decide
 from .config import Settings
 from .mcp_tools import ToolError, call_tool
 
-READ_TOOLS = ["list_pull_requests"]
+READ_TOOLS = ["list_pull_requests", "pull_request_read"]
 WRITE_TOOLS = ["create_branch", "push_files", "delete_file", "create_pull_request"]
+MERGE_TOOL = "merge_pull_request"
 
 
 class GitHubError(Exception):
@@ -89,11 +92,14 @@ class GitHub:
         )
 
     def call(self, name: str, **arguments) -> str:
-        self._sign_in()
         if name not in READ_TOOLS + WRITE_TOOLS:
             raise GitHubError(f"{name} is not an allowed tool")
         if name in WRITE_TOOLS and not self.settings.create_prs:
             raise GitHubError("CREATE_PRS is not true, so nothing may be written")
+        return self._run(name, arguments)
+
+    def _run(self, name: str, arguments: dict) -> str:
+        self._sign_in()
         try:
             return call_tool(
                 self.server([name]), name, {"owner": self.owner, "repo": self.repo, **arguments}
@@ -119,3 +125,32 @@ class GitHub:
             if pull["user"]["login"] == self._login
             and ((pull["head"].get("repo") or {}).get("full_name") or full_name).lower() == full_name
         ]
+
+    def pull_with_reviews(self, number: int) -> tuple[dict, list[dict]]:
+        pull = json.loads(self.call("pull_request_read", method="get", pullNumber=number))
+        reviews: list[dict] = []
+        for page in range(1, 11):
+            found = json.loads(self.call(
+                "pull_request_read", method="get_reviews", pullNumber=number, page=page, perPage=100,
+            )) or []
+            reviews += found
+            if len(found) < 100:
+                return pull, reviews
+        raise GitHubError(f"pull request {number} has too many reviews to check")
+
+    def merge_if_approved(self, number: int, commit: str) -> str:
+        """The only way to merge. Reads the approval again, just before merging."""
+        if not self.settings.release_approved:
+            raise GitHubError("RELEASE_APPROVED_PRS is not true, so nothing may be merged")
+        pull, reviews = self.pull_with_reviews(number)
+        verdict = decide(pull, reviews, self.settings.approver, commit)
+        if verdict.state != "approved":
+            raise GitHubError(f"not merged: {verdict.reason}")
+        # GitHub itself refuses if the pull request changes between this check and the merge.
+        answer = json.loads(self._run(MERGE_TOOL, {
+            "pullNumber": number, "expectedHeadSha": commit, "merge_method": "merge",
+        }))
+        answer = answer.get("result", answer)
+        if not answer.get("merged") or not re.fullmatch(r"[0-9a-f]{40}", answer.get("sha") or ""):
+            raise GitHubError("GitHub didn't confirm the merge")
+        return answer["sha"]

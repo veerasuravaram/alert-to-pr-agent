@@ -4,7 +4,7 @@ import threading
 import time
 from dataclasses import asdict
 
-from . import coding, devops, grafana, pulls
+from . import coding, devops, grafana, pulls, release
 from .alerts import active_problems
 from .config import Settings
 from .grafana import GrafanaError
@@ -19,6 +19,7 @@ def check(settings: Settings, incidents: Incidents, tracer, read=grafana.read_ru
     start = time.time_ns()
     problems = active_problems(read(settings))
     end = time.time_ns()
+    release.follow_up(incidents, {problem.key for problem in problems})
     opened = []
     for problem in problems:
         if incidents.seen_again(problem):
@@ -53,8 +54,10 @@ def next_step(settings: Settings, incidents: Incidents, tracer) -> bool:
 
 def work(settings: Settings, incidents: Incidents, tracer) -> None:
     """Handle incidents one at a time, forever."""
+    reviews = release.Reviews(settings.poll_seconds)
     while True:
         try:
+            reviews.run_if_due(settings, incidents, tracer)
             busy = next_step(settings, incidents, tracer)
         except Exception as error:  # One bad incident must not end the watch.
             say(f"A step failed unexpectedly: {type(error).__name__}: {redact(str(error))[:300]}")
@@ -67,8 +70,11 @@ def work(settings: Settings, incidents: Incidents, tracer) -> None:
 
 def watch(settings: Settings, incidents: Incidents, tracer) -> None:
     for incident_id in incidents.release_unfinished():
-        say(f"Incident {incident_id} was interrupted. To try again: python -m agent investigate {incident_id}")
+        say(f"Incident {incident_id} was interrupted. If it was being released, check production first. "
+            f"To try again: python -m agent investigate {incident_id}")
     say("Real pull requests are ON." if settings.create_prs else "Pull requests are only printed.")
+    say("Approved pull requests are merged and released." if settings.release_approved
+        else "Approved pull requests are not merged.")
     say(f"Checking Grafana every {settings.poll_seconds} seconds. Press Ctrl+C to stop.")
     # Fixing takes longer than an alert stays active, so it runs beside the checks.
     threading.Thread(target=work, args=(settings, incidents, tracer), daemon=True).start()

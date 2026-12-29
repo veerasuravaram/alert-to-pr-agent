@@ -3,6 +3,9 @@
 Status: open -> investigating -> ready_for_fix, reported or failed
         ready_for_fix -> fixing -> fix_ready or failed
         fix_ready -> opening_pr -> pr_open
+        pr_open -> releasing -> deployed, rolled_back or failed
+        pr_open -> rejected, if you close the pull request
+        deployed -> closed, or failed if the alert is still on after 10 minutes
         open -> pr_open, if GitHub already has a pull request for the problem
         any of these -> closed
 """
@@ -35,7 +38,9 @@ CREATE TABLE IF NOT EXISTS incidents (
     fix TEXT,
     pr_url TEXT,
     pr_number INTEGER,
-    pr_commit TEXT
+    pr_commit TEXT,
+    decision TEXT,
+    deployed_at TEXT
 );
 -- The database itself refuses a second open incident for the same problem.
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_problem
@@ -67,6 +72,7 @@ class Incidents:
         for name, kind in (
             ("spent_usd", "REAL NOT NULL DEFAULT 0"), ("report", "TEXT"), ("fix", "TEXT"),
             ("pr_url", "TEXT"), ("pr_number", "INTEGER"), ("pr_commit", "TEXT"),
+            ("decision", "TEXT"), ("deployed_at", "TEXT"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE incidents ADD COLUMN {name} {kind}")
@@ -133,6 +139,16 @@ class Incidents:
             "UPDATE incidents SET status = ? WHERE id = ?", (status, incident_id)
         ))
 
+    def set_decision(self, incident_id: int, decision: str) -> None:
+        self._run(lambda db: db.execute(
+            "UPDATE incidents SET decision = ? WHERE id = ?", (decision, incident_id)
+        ))
+
+    def set_deployed(self, incident_id: int) -> None:
+        self._run(lambda db: db.execute(
+            "UPDATE incidents SET status = 'deployed', deployed_at = ? WHERE id = ?", (now(), incident_id)
+        ))
+
     def link_pull(self, incident_id: int, pull: dict) -> None:
         """Save the pull request and the exact commit it was opened with."""
         self._run(lambda db: db.execute(
@@ -162,7 +178,7 @@ class Incidents:
         """Mark work that a stopped program left behind. It isn't retried."""
         rows = self._run(
             lambda db: db.execute(
-                "UPDATE incidents SET status = 'failed' WHERE status IN ('investigating', 'fixing') RETURNING id"
+                "UPDATE incidents SET status = 'failed' WHERE status IN ('investigating', 'fixing', 'releasing') RETURNING id"
             ).fetchall()
         )
         return [row["id"] for row in rows]

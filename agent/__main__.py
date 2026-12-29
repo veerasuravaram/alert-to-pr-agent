@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from . import coding, devops, pulls
+from . import coding, devops, pulls, release
 from .config import ROOT, ConfigError, Settings, load_env_file
 from .incidents import Incidents
 from .report import render
@@ -21,6 +21,8 @@ def main() -> None:
     again.add_argument("id", type=int)
     pull = commands.add_parser("pr", help="print or open the pull request for a fix")
     pull.add_argument("id", type=int)
+    check = commands.add_parser("release", help="check a pull request, and release it if you approved it")
+    check.add_argument("id", type=int)
     commands.add_parser("report", help="show an incident's report").add_argument("id", type=int)
     commands.add_parser("close", help="close an incident").add_argument("id", type=int)
     args = parser.parse_args()
@@ -55,6 +57,8 @@ def main() -> None:
             else:
                 if args.command == "pr":
                     done = pulls.open_pull(settings, incidents, tracer, args.id)
+                elif args.command == "release":
+                    done = release.review(settings, incidents, tracer, args.id)
                 elif args.command == "fix":
                     done = coding.fix(settings, incidents, tracer, args.id, retry=True)
                     done = done and pulls.open_pull(settings, incidents, tracer, args.id)
