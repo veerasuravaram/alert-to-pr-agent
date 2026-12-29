@@ -25,6 +25,7 @@ def rule(*alerts, **changes):
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("APP_REPO", "https://github.com/example/shop.git")
     monkeypatch.setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "example-token")
     return Settings.from_env()
 

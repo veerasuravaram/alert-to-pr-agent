@@ -18,7 +18,7 @@ def make_provider(endpoint: str, data_dir: Path) -> TracerProvider:
 
     Grafana cuts values longer than 2,048 bytes, and evals will need them whole.
     """
-    provider = TracerProvider(resource=Resource.create({"service.name": "devops-agent"}))
+    provider = TracerProvider(resource=Resource.create({"service.name": "alert-to-pr-agent"}))
     url = endpoint.rstrip("/") + "/v1/traces"
     provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=url, timeout=5)))
     copy = open(data_dir / "traces.jsonl", "a", encoding="utf-8", buffering=1)

@@ -44,6 +44,10 @@ class Settings:
     data_dir: Path
     model: str
     app_repo: str
+    create_prs: bool
+    github_app_id: str
+    github_key_path: Path
+    github_server: Path
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -54,6 +58,8 @@ class Settings:
             usd = math.nan
         if not (math.isfinite(usd) and usd > 0):
             raise ConfigError("MAX_USD_PER_INCIDENT must be a number above 0, such as 5 or 2.50.")
+        if not os.environ.get("APP_REPO"):
+            raise ConfigError("APP_REPO is not set. It is the address of the app's git repository.")
         return cls(
             max_usd_per_incident=usd,
             max_fix_attempts=_whole_number("MAX_FIX_ATTEMPTS", default=3, least=1),
@@ -64,6 +70,12 @@ class Settings:
             otlp_endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "http://localhost:4318",
             data_dir=Path(os.environ.get("DATA_DIR") or ROOT / "data"),
             model=os.environ.get("AGENT_MODEL") or "claude-opus-5-6",
-            app_repo=os.environ.get("APP_REPO")
-            or "https://github.com/veerasuravaram/order-management.git",
+            app_repo=os.environ["APP_REPO"],
+            # Anything but the exact word true means: only print.
+            create_prs=os.environ.get("CREATE_PRS", "").strip().lower() == "true",
+            github_app_id=os.environ.get("GITHUB_APP_ID", ""),
+            github_key_path=Path(
+                os.environ.get("GITHUB_APP_PRIVATE_KEY_PATH") or "~/.config/devops-agent/github-app.pem"
+            ).expanduser(),
+            github_server=Path(os.environ.get("GITHUB_MCP_SERVER") or ROOT / "data/bin/github-mcp-server"),
         )

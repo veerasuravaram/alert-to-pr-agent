@@ -9,6 +9,7 @@ NAMES = ("MAX_USD_PER_INCIDENT", "MAX_FIX_ATTEMPTS", "GRAFANA_URL", "GRAFANA_SER
 def clean_env(monkeypatch):
     for name in NAMES:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("APP_REPO", "https://github.com/example/shop.git")
 
 
 def test_default_limits():
@@ -34,3 +35,15 @@ def test_a_bad_limit_stops_the_program(monkeypatch, name, value):
 def test_the_token_is_never_printed(monkeypatch):
     monkeypatch.setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "example-token")
     assert "example-token" not in repr(Settings.from_env())
+
+
+@pytest.mark.parametrize("value,real", [("", False), ("false", False), ("yes", False), ("1", False), ("true", True)])
+def test_only_the_word_true_turns_on_real_pull_requests(monkeypatch, value, real):
+    monkeypatch.setenv("CREATE_PRS", value)
+    assert Settings.from_env().create_prs is real
+
+
+def test_the_app_repo_must_be_set(monkeypatch):
+    monkeypatch.delenv("APP_REPO")
+    with pytest.raises(ConfigError, match="APP_REPO"):
+        Settings.from_env()

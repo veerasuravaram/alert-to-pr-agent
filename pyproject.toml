@@ -1,5 +1,5 @@
 [project]
-name = "devops-agent"
+name = "alert-to-pr-agent"
 version = "0.1.0"
 description = "Finds production errors in Grafana and proposes fixes as pull requests"
 requires-python = ">=3.12"
@@ -9,6 +9,7 @@ dependencies = [
     "mcp-grafana==2.10.0",
     "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "opentelemetry-sdk>=1.46.2",
+    "pyjwt[crypto]>=2.15",
 ]
 
 [tool.uv]

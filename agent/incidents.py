@@ -2,6 +2,8 @@
 
 Status: open -> investigating -> ready_for_fix, reported or failed
         ready_for_fix -> fixing -> fix_ready or failed
+        fix_ready -> opening_pr -> pr_open
+        open -> pr_open, if GitHub already has a pull request for the problem
         any of these -> closed
 """
 
@@ -30,7 +32,10 @@ CREATE TABLE IF NOT EXISTS incidents (
     closed_at TEXT,
     spent_usd REAL NOT NULL DEFAULT 0,
     report TEXT,
-    fix TEXT
+    fix TEXT,
+    pr_url TEXT,
+    pr_number INTEGER,
+    pr_commit TEXT
 );
 -- The database itself refuses a second open incident for the same problem.
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_problem
@@ -57,14 +62,14 @@ class Incidents:
     @staticmethod
     def _prepare(db) -> None:
         db.executescript(SCHEMA)
-        # Databases made before the DevOps agent existed lack these columns.
+        # Older databases lack these columns.
         columns = {row["name"] for row in db.execute("PRAGMA table_info(incidents)")}
-        if "spent_usd" not in columns:
-            db.execute("ALTER TABLE incidents ADD COLUMN spent_usd REAL NOT NULL DEFAULT 0")
-        if "report" not in columns:
-            db.execute("ALTER TABLE incidents ADD COLUMN report TEXT")
-        if "fix" not in columns:
-            db.execute("ALTER TABLE incidents ADD COLUMN fix TEXT")
+        for name, kind in (
+            ("spent_usd", "REAL NOT NULL DEFAULT 0"), ("report", "TEXT"), ("fix", "TEXT"),
+            ("pr_url", "TEXT"), ("pr_number", "INTEGER"), ("pr_commit", "TEXT"),
+        ):
+            if name not in columns:
+                db.execute(f"ALTER TABLE incidents ADD COLUMN {name} {kind}")
 
     def seen_again(self, problem: Problem) -> int | None:
         """If the problem already has an open incident, note the time and return its ID."""
@@ -123,6 +128,22 @@ class Incidents:
             )
         )
 
+    def set_status(self, incident_id: int, status: str) -> None:
+        self._run(lambda db: db.execute(
+            "UPDATE incidents SET status = ? WHERE id = ?", (status, incident_id)
+        ))
+
+    def link_pull(self, incident_id: int, pull: dict) -> None:
+        """Save the pull request and the exact commit it was opened with."""
+        self._run(lambda db: db.execute(
+            """UPDATE incidents SET status = 'pr_open', pr_url = ?, pr_number = ?, pr_commit = ?
+               WHERE id = ?""",
+            (pull["html_url"], pull["number"], pull["head"]["sha"], incident_id),
+        ))
+
+    def get(self, incident_id: int) -> sqlite3.Row | None:
+        return next((row for row in self.all() if row["id"] == incident_id), None)
+
     def with_status(self, status: str) -> list[int]:
         rows = self._run(
             lambda db: db.execute(
@@ -132,6 +153,12 @@ class Incidents:
         return [row["id"] for row in rows]
 
     def release_unfinished(self) -> list[int]:
+        self._run(lambda db: db.execute(  # The fix is still there, so only this step is repeated.
+            "UPDATE incidents SET status = 'fix_ready' WHERE status = 'opening_pr'"
+        ))
+        return self._release_paid_work()
+
+    def _release_paid_work(self) -> list[int]:
         """Mark work that a stopped program left behind. It isn't retried."""
         rows = self._run(
             lambda db: db.execute(

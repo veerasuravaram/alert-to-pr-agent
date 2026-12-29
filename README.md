@@ -1,13 +1,13 @@
-# DevOps agent
+# Alert to PR agent
 
-Finds production errors in Grafana and proposes fixes as pull requests. It runs on your own computer.
+Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. It runs on your own computer.
 
-**Built so far:** it watches one Grafana alert, opens one incident per problem, has Claude investigate it, and has a second agent fix the code in a separate copy of the app. Nothing is pushed or merged yet.
+**Built so far:** it watches one Grafana alert, opens one incident per problem, has Claude investigate it, and has a second agent fix the code in a separate copy of the app. It then prints the pull request, or opens it if you turn that on. Nothing is merged yet.
 
 ## Run it
 
 ```sh
-cp .env.example .env     # then add the read-only Grafana token and a Claude API key
+cp .env.example .env     # then fill it in
 uv run python -m agent watch
 ```
 
@@ -18,6 +18,7 @@ uv run python -m agent watch
 | `uv run python -m agent report 1` | Shows the report for incident 1, and its fix |
 | `uv run python -m agent fix 1` | Tries again to fix incident 1, within what is left of its limit |
 | `uv run python -m agent investigate 1` | Investigates incident 1 again, within what is left of its limit |
+| `uv run python -m agent pr 1` | Prints or opens the pull request for incident 1 |
 | `uv run python -m agent close 1` | Closes incident 1, so the same problem can open a new one |
 | `uv run pytest` | Runs the tests |
 
@@ -34,6 +35,7 @@ uv run python -m agent watch
    - `failed`: there is no report. It isn't retried by itself.
 7. The coding agent takes a `ready_for_fix` incident. In a fresh copy of the app, it writes a test that reproduces the error, fixes the code and runs the tests.
 8. Normal code checks the fix. A refused fix goes back to the agent with the reasons, up to `MAX_FIX_ATTEMPTS` times. The status is then `fix_ready` or `failed`.
+9. Normal code writes the pull request and, if `CREATE_PRS=true`, opens it through the official GitHub MCP server. The status is then `pr_open`.
 
 ## What a fix must pass
 
@@ -44,6 +46,21 @@ uv run python -m agent watch
 
 Changes to login, permissions or stored data are allowed, but they are pointed out.
 
+## Set up GitHub
+
+The agents sign in as a GitHub App, because you can't approve a pull request opened from your own account.
+
+1. [Create a GitHub App](https://github.com/settings/apps/new) that only your account can install. Turn its webhook off, and give it **Contents** and **Pull requests** with read and write access.
+2. Install it on the one repo it should work on.
+3. Generate a private key, and move it to `~/.config/devops-agent/github-app.pem`.
+4. Put the App ID in `.env` as `GITHUB_APP_ID`.
+5. Download version 2.4.2 of the [GitHub MCP server](https://github.com/github/github-mcp-server/releases/tag/v2.4.2), check it against the checksums file, and put the program at `data/bin/github-mcp-server`.
+6. Set `CREATE_PRS=true` when you want real pull requests.
+
+## What it expects from your app
+
+A Python server tested with pytest through uv, and pages tested with Bun. Each server error must be a log line in Loki with the fields `http_request_method`, `http_route`, `error_type`, `trace_id` and `exception_stacktrace`.
+
 ## Safety
 
 - The Grafana token has the Viewer role, and the MCP server runs with its writing tools off.
@@ -51,6 +68,10 @@ Changes to login, permissions or stored data are allowed, but they are pointed o
 - The coding agent can edit files in its own copy of the app and run the tests. It has no shell or web access.
 - Tests run in a macOS sandbox: no network, no other programs, no keys, and no reading your home folder or changing files. This part needs a Mac.
 - Code checks each "clear" cause: the trace ID and code line must appear in what Grafana returned. If not, the cause counts as unclear.
+- The GitHub MCP server starts with one tool at a time, and never a tool that merges.
+- Before a pull request is opened, the files on GitHub must match the checked fix exactly.
+- One problem gets one pull request. Only pull requests opened by the app itself count, so a stranger can't make it skip a problem.
+- AI text in a pull request can't mention people, add links or pictures, or close issues.
 - An incident stops at `MAX_USD_PER_INCIDENT`. Cost is an estimate checked after each reply, so the last reply can go slightly over.
 - Keys and personal data are removed from reports and traces by pattern. This catches common forms, not every possible one.
 - The logs and traces it reads are sent to the Claude API.

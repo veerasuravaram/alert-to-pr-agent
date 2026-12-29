@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -94,6 +95,34 @@ class Workspace:
         )
         if done.returncode:
             raise WorkspaceError(f"uv sync failed: {done.stderr.strip()[:300]}")
+
+    def tree(self, commit: str) -> str:
+        """An ID for the exact contents of every file in a commit."""
+        return self._git("rev-parse", f"{commit}^{{tree}}").strip()
+
+    def published_tree(self, branch: str, tries: int = 1, wanted: str = "") -> str | None:
+        """The same ID for a branch in the app's real repo, or None if it doesn't exist."""
+        found = None
+        for attempt in range(tries):
+            if attempt:
+                time.sleep(1)
+            if self._git("ls-remote", self.app_repo, f"refs/heads/{branch}").strip():
+                self._git("fetch", "--quiet", self.app_repo, f"refs/heads/{branch}")
+                found = self.tree("FETCH_HEAD")
+            if found == wanted:
+                break
+        return found
+
+    def contents(self, commit: str) -> tuple[list[dict], list[str]]:
+        """The files that a fix writes, and those it deletes."""
+        parts = self._git("diff", "--name-status", "--no-renames", "-z", f"{commit}^", commit).split("\0")
+        written, deleted = [], []
+        for status, path in zip(parts[0::2], parts[1::2]):
+            if status == "D":
+                deleted.append(path)
+            else:
+                written.append({"path": path, "content": self._git("show", f"{commit}:{path}")})
+        return written, deleted
 
     def _run(self, folder: Path, program: Path, *arguments: str) -> Outcome:
         return run([str(program), *arguments], folder, [self.root], [self.repo / ".venv", program])

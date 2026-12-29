@@ -4,7 +4,7 @@ import threading
 import time
 from dataclasses import asdict
 
-from . import coding, devops, grafana
+from . import coding, devops, grafana, pulls
 from .alerts import active_problems
 from .config import Settings
 from .grafana import GrafanaError
@@ -41,9 +41,11 @@ def check(settings: Settings, incidents: Incidents, tracer, read=grafana.read_ru
 def next_step(settings: Settings, incidents: Incidents, tracer) -> bool:
     """Do the next waiting piece of work. Return False if there is none."""
     if waiting := incidents.with_status("open"):
-        devops.investigate(settings, incidents, tracer, waiting[0])
+        if not pulls.already_open(settings, incidents, waiting[0]):
+            devops.investigate(settings, incidents, tracer, waiting[0])
     elif waiting := incidents.with_status("ready_for_fix"):
-        coding.fix(settings, incidents, tracer, waiting[0])
+        if coding.fix(settings, incidents, tracer, waiting[0]):
+            pulls.open_pull(settings, incidents, tracer, waiting[0])
     else:
         return False
     return True
@@ -66,6 +68,7 @@ def work(settings: Settings, incidents: Incidents, tracer) -> None:
 def watch(settings: Settings, incidents: Incidents, tracer) -> None:
     for incident_id in incidents.release_unfinished():
         say(f"Incident {incident_id} was interrupted. To try again: python -m agent investigate {incident_id}")
+    say("Real pull requests are ON." if settings.create_prs else "Pull requests are only printed.")
     say(f"Checking Grafana every {settings.poll_seconds} seconds. Press Ctrl+C to stop.")
     # Fixing takes longer than an alert stays active, so it runs beside the checks.
     threading.Thread(target=work, args=(settings, incidents, tracer), daemon=True).start()

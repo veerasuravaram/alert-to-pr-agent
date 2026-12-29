@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from . import coding, devops
+from . import coding, devops, pulls
 from .config import ROOT, ConfigError, Settings, load_env_file
 from .incidents import Incidents
 from .report import render
@@ -19,6 +19,8 @@ def main() -> None:
     again.add_argument("id", type=int)
     again = commands.add_parser("fix", help="try again to fix an incident (costs money)")
     again.add_argument("id", type=int)
+    pull = commands.add_parser("pr", help="print or open the pull request for a fix")
+    pull.add_argument("id", type=int)
     commands.add_parser("report", help="show an incident's report").add_argument("id", type=int)
     commands.add_parser("close", help="close an incident").add_argument("id", type=int)
     args = parser.parse_args()
@@ -32,7 +34,7 @@ def main() -> None:
 
     if args.command == "incidents":
         for row in incidents.all():
-            print(f"{row['id']}  {row['status']}  {row['title']}  opened {row['opened_at']}  ${row['spent_usd']:.2f}")
+            print(f"{row['id']}  {row['status']}  {row['title']}  opened {row['opened_at']}  ${row['spent_usd']:.2f}  {row['pr_url'] or ''}")
     elif args.command == "close":
         if not incidents.close(args.id):
             sys.exit(f"There is no open incident {args.id}.")
@@ -51,8 +53,14 @@ def main() -> None:
             if args.command == "watch":
                 watch(settings, incidents, tracer)
             else:
-                step = coding.fix if args.command == "fix" else devops.investigate
-                if not step(settings, incidents, tracer, args.id, retry=True):
+                if args.command == "pr":
+                    done = pulls.open_pull(settings, incidents, tracer, args.id)
+                elif args.command == "fix":
+                    done = coding.fix(settings, incidents, tracer, args.id, retry=True)
+                    done = done and pulls.open_pull(settings, incidents, tracer, args.id)
+                else:
+                    done = devops.investigate(settings, incidents, tracer, args.id, retry=True)
+                if not done:
                     sys.exit(1)
         except KeyboardInterrupt:
             print("Stopped.")
