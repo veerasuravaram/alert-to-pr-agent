@@ -9,6 +9,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+from .privacy import redact
+
 
 def make_provider(endpoint: str) -> TracerProvider:
     provider = TracerProvider(resource=Resource.create({"service.name": "devops-agent"}))
@@ -17,21 +19,35 @@ def make_provider(endpoint: str) -> TracerProvider:
     return provider
 
 
+def saved_context(value: str):
+    """Continue the trace that was saved with an incident."""
+    return TraceContextTextMapPropagator().extract({"traceparent": value})
+
+
 def traceparent(span: trace.Span) -> str:
     carrier: dict[str, str] = {}
     TraceContextTextMapPropagator().inject(carrier, trace.set_span_in_context(span))
     return carrier["traceparent"]
 
 
-def record_tool(tracer, name: str, arguments: dict, result: object, start: int, end: int) -> None:
-    """Add a finished tool call to the current span."""
-    tracer.start_span(
+def record_tool(
+    tracer, name: str, arguments: object, result: object, start: int, end: int, failed: bool = False
+) -> None:
+    """Add a finished tool call to the current span, with private data removed."""
+    span = tracer.start_span(
         f"execute_tool {name}",
         start_time=start,
         attributes={
             "gen_ai.operation.name": "execute_tool",
             "gen_ai.tool.name": name,
-            "gen_ai.tool.call.arguments": json.dumps(arguments),
-            "gen_ai.tool.call.result": json.dumps(result),
+            "gen_ai.tool.call.arguments": redact(as_text(arguments)),
+            "gen_ai.tool.call.result": redact(as_text(result)),
         },
-    ).end(end)
+    )
+    if failed:
+        span.set_status(trace.StatusCode.ERROR, "The tool returned an error")
+    span.end(end)
+
+
+def as_text(value: object) -> str:
+    return value if isinstance(value, str) else json.dumps(value, default=str)

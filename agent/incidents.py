@@ -1,5 +1,9 @@
-"""Remembers incidents, so that one problem is handled once."""
+"""Remembers incidents, so that one problem is handled once.
 
+Status: open -> investigating -> ready_for_fix, reported or failed -> closed
+"""
+
+import json
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
@@ -21,7 +25,9 @@ CREATE TABLE IF NOT EXISTS incidents (
     traceparent TEXT NOT NULL,
     opened_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
-    closed_at TEXT
+    closed_at TEXT,
+    spent_usd REAL NOT NULL DEFAULT 0,
+    report TEXT
 );
 -- The database itself refuses a second open incident for the same problem.
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_problem
@@ -37,13 +43,23 @@ class Incidents:
     def __init__(self, data_dir: Path):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.path = data_dir / "incidents.db"
-        self._run(lambda db: db.executescript(SCHEMA))
+        self._run(self._prepare)
 
     def _run(self, work):
         with closing(sqlite3.connect(self.path, timeout=10)) as db:
             db.row_factory = sqlite3.Row
             with db:
                 return work(db)
+
+    @staticmethod
+    def _prepare(db) -> None:
+        db.executescript(SCHEMA)
+        # Databases made before the DevOps agent existed lack these two columns.
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(incidents)")}
+        if "spent_usd" not in columns:
+            db.execute("ALTER TABLE incidents ADD COLUMN spent_usd REAL NOT NULL DEFAULT 0")
+        if "report" not in columns:
+            db.execute("ALTER TABLE incidents ADD COLUMN report TEXT")
 
     def seen_again(self, problem: Problem) -> int | None:
         """If the problem already has an open incident, note the time and return its ID."""
@@ -70,6 +86,42 @@ class Incidents:
             ).fetchone()
         )
         return row["id"] if row else None
+
+    def claim(self, incident_id: int, retry: bool = False) -> sqlite3.Row | None:
+        """Start investigating. Only one caller can claim an incident."""
+        allowed = "status NOT IN ('investigating', 'closed')" if retry else "status = 'open'"
+        return self._run(
+            lambda db: db.execute(
+                f"UPDATE incidents SET status = 'investigating' WHERE id = ? AND {allowed} RETURNING *",
+                (incident_id,),
+            ).fetchone()
+        )
+
+    def finish(self, incident_id: int, status: str, spent_usd: float, report: dict | None) -> None:
+        self._run(
+            lambda db: db.execute(
+                """UPDATE incidents SET status = ?, spent_usd = spent_usd + ?,
+                                        report = COALESCE(?, report) WHERE id = ?""",
+                (status, spent_usd, json.dumps(report) if report else None, incident_id),
+            )
+        )
+
+    def with_status(self, status: str) -> list[int]:
+        rows = self._run(
+            lambda db: db.execute(
+                "SELECT id FROM incidents WHERE status = ? ORDER BY id", (status,)
+            ).fetchall()
+        )
+        return [row["id"] for row in rows]
+
+    def release_unfinished(self) -> list[int]:
+        """Mark investigations that a stopped program left behind. They aren't retried."""
+        rows = self._run(
+            lambda db: db.execute(
+                "UPDATE incidents SET status = 'failed' WHERE status = 'investigating' RETURNING id"
+            ).fetchall()
+        )
+        return [row["id"] for row in rows]
 
     def close(self, incident_id: int) -> bool:
         """After this, the same problem opens a new incident."""

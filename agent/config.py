@@ -42,6 +42,7 @@ class Settings:
     poll_seconds: int
     otlp_endpoint: str
     data_dir: Path
+    model: str
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -61,4 +62,5 @@ class Settings:
             poll_seconds=_whole_number("POLL_SECONDS", default=60, least=10),
             otlp_endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "http://localhost:4318",
             data_dir=Path(os.environ.get("DATA_DIR") or ROOT / "data"),
+            model=os.environ.get("AGENT_MODEL") or "claude-opus-5-6",
         )

@@ -1,55 +1,18 @@
 from dataclasses import replace
 
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from agent import grafana, watch as watch_module
 from agent.alerts import active_problems
-from agent.config import Settings
 from agent.grafana import GrafanaError
 from agent.incidents import Incidents
 from agent.watch import check, watch
 
-
-def alert(route="/api/items", error="KeyError", state="Alerting", **changes):
-    """The shape that Grafana's MCP server really returned."""
-    labels = {
-        "__alert_rule_uid__": "production-server-error", "alertname": "Production server error",
-        "environment": "production", "service": "order-management", "severity": "critical",
-        "http_request_method": "POST", "http_route": route, "error_type": error, **changes,
-    }
-    return {"labels": labels, "state": state, "activeAt": "2026-12-29T14:05:10Z", "value": "1e+00"}
-
-
-def rule(*alerts, **changes):
-    return {"uid": "production-server-error", "health": "ok", "is_paused": False,
-            "alerts": list(alerts), **changes}
+from .conftest import alert, rule
 
 
 @pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "example-token")
-    return Settings.from_env()
-
-
-@pytest.fixture
-def incidents(settings):
-    return Incidents(settings.data_dir)
-
-
-@pytest.fixture
-def spans():
-    return InMemorySpanExporter()
-
-
-@pytest.fixture
-def run(settings, incidents, spans):
-    provider = TracerProvider()
-    provider.add_span_processor(SimpleSpanProcessor(spans))
-    tracer = provider.get_tracer("test")
+def run(settings, incidents, tracer):
     return lambda answer: check(settings, incidents, tracer, read=lambda _: answer)
 
 
@@ -140,7 +103,10 @@ def test_the_mcp_server_is_read_only_and_gets_one_key(settings, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "example-key")
     params = grafana.server(settings, "alerting")
     assert "--disable-write" in params.args and "--usage-stats=disabled" in params.args
-    assert set(params.env) == {"GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN"}
+    assert {name for name, value in params.env.items() if value} == {
+        "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN",
+    }
+    assert params.env["ANTHROPIC_API_KEY"] == ""
 
 
 def test_an_unreachable_grafana_gives_a_clear_error_without_the_token(settings):

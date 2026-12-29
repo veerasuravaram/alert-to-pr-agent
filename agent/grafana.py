@@ -28,6 +28,7 @@ def server(settings: Settings, tools: str) -> StdioServerParameters:
         env={
             "GRAFANA_URL": settings.grafana_url,
             "GRAFANA_SERVICE_ACCOUNT_TOKEN": settings.grafana_token,
+            "ANTHROPIC_API_KEY": "",  # Not needed there, so hide it.
         },
     )
 

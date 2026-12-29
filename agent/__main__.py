@@ -1,8 +1,11 @@
 import argparse
+import json
 import sys
 
 from .config import ROOT, ConfigError, Settings, load_env_file
+from .devops import investigate
 from .incidents import Incidents
+from .report import render
 from .tracing import make_provider
 from .watch import watch
 
@@ -12,6 +15,9 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("watch", help="check Grafana for production errors")
     commands.add_parser("incidents", help="list incidents")
+    again = commands.add_parser("investigate", help="investigate an incident again (costs money)")
+    again.add_argument("id", type=int)
+    commands.add_parser("report", help="show an incident's report").add_argument("id", type=int)
     commands.add_parser("close", help="close an incident").add_argument("id", type=int)
     args = parser.parse_args()
 
@@ -24,15 +30,24 @@ def main() -> None:
 
     if args.command == "incidents":
         for row in incidents.all():
-            print(f"{row['id']}  {row['status']}  {row['title']}  opened {row['opened_at']}")
+            print(f"{row['id']}  {row['status']}  {row['title']}  opened {row['opened_at']}  ${row['spent_usd']:.2f}")
     elif args.command == "close":
         if not incidents.close(args.id):
             sys.exit(f"There is no open incident {args.id}.")
         print(f"Incident {args.id} is closed.")
+    elif args.command == "report":
+        row = next((r for r in incidents.all() if r["id"] == args.id), None)
+        if not row or not row["report"]:
+            sys.exit(f"There is no report for incident {args.id}.")
+        print(render(row, json.loads(row["report"])))
     else:
         provider = make_provider(settings.otlp_endpoint)
         try:
-            watch(settings, incidents, provider.get_tracer("devops_agent"))
+            tracer = provider.get_tracer("devops_agent")
+            if args.command == "watch":
+                watch(settings, incidents, tracer)
+            elif not investigate(settings, incidents, tracer, args.id, retry=True):
+                sys.exit(1)
         except KeyboardInterrupt:
             print("Stopped.")
         finally:
