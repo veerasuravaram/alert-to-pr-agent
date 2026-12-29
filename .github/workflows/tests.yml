@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   tests:
-    runs-on: macos-latest # The sandbox for the app's tests needs macOS
+    runs-on: macos-26-intel # The sandbox needs macOS, and Arm Macs are often unavailable
     timeout-minutes: 15
     env:
       UV_PYTHON: "3.12"
@@ -25,4 +25,6 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: uv sync --frozen
+        env:
+          OPENSSL_DIR: /usr/local/opt/openssl@3 # cryptography has no ready-made build for Intel Macs
       - run: uv run --frozen pytest -q
