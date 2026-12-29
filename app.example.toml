@@ -1,0 +1,37 @@
+# How to test and release your app. Copy this file to app.toml and change it.
+#
+# The tests part is optional. Without it, the agents work the commands out from files such as
+# package.json, go.mod, pom.xml or pyproject.toml. Write it if that fails, or if your app is built
+# with something else.
+#
+# Commands run without a shell, so && and pipes don't work. They can use:
+#   {file}   the test file        {dir}    its folder
+#   {name}   its name without the ending
+#   {cache}  a folder that is kept from the install to the test runs
+
+# branch = "main"          # Fixes start from this branch and go back into it
+# timeout = 300            # Seconds for one test command
+# tools = ["~/.asdf"]      # More folders with programs that the tests need
+
+# One [[stack]] for each part that is tested with its own tool.
+[[stack]]
+name = "API"
+folder = "services/api"    # Leave this out if it is the app's main folder
+install = ["mix deps.get", "mix compile"]                # Runs once, with network
+test = "mix test"                                        # Runs all the tests, without network
+test_one = "mix test {file}"                             # Runs one file
+test_files = ["test/**/*_test.exs"]                      # What test files are called
+env = { MIX_ENV = "test", MIX_HOME = "{cache}/mix" }
+local_network = true       # The tests start a server on this computer
+# local_ports = [4001]     # Only if that server uses a fixed port
+
+# Only needed if approved pull requests should be released (RELEASE_APPROVED_PRS=true).
+# The commands run in PROD_DIR.
+[release]
+build = ["npm ci", "npm run build"]
+start = "node server.js"
+data = ["data/app.db", "data/uploads"]                   # Files and folders to back up
+# For data in a database server. {backup} is the backup's folder
+# backup = "pg_dump --format=custom --file={backup}/shop.dump shop"
+# restore = "pg_restore --clean --dbname=shop {backup}/shop.dump"
+checks = { "/" = 200, "/api/orders" = 401 }              # Must answer like this after each start

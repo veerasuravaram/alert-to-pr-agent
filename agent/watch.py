@@ -4,7 +4,7 @@ import threading
 import time
 from dataclasses import asdict
 
-from . import coding, devops, grafana, pulls, release
+from . import coding, deeper, devops, grafana, pulls, release
 from .alerts import active_problems
 from .config import Settings
 from .grafana import GrafanaError
@@ -56,6 +56,8 @@ def next_step(settings: Settings, incidents: Incidents, tracer) -> bool:
     elif waiting := incidents.with_status("ready_for_fix"):
         if coding.fix(settings, incidents, tracer, waiting[0]):
             pulls.open_pull(settings, incidents, tracer, waiting[0])
+    elif waiting := incidents.with_status("unclear"):
+        deeper.look(settings, incidents, tracer, waiting[0])
     else:
         return False
     return True
@@ -68,7 +70,7 @@ def work(settings: Settings, incidents: Incidents, tracer) -> None:
     while True:
         try:
             reviews.run_if_due(settings, incidents, tracer)
-            waiting = incidents.with_status("open") + incidents.with_status("ready_for_fix")
+            waiting = [i for status in ("open", "ready_for_fix", "unclear") for i in incidents.with_status(status)]
             if waiting and not can_spend(settings, incidents):
                 if not paused:
                     say(f"Paused: about ${incidents.spent_in_a_day():.2f} of the ${settings.max_usd_per_day:g} "

@@ -25,7 +25,7 @@ class Run:
     problem: str | None = None  # Why there is no output, in words for the user.
     cost_usd: float = 0
     cost_known: bool = False
-    seen: list[str] = field(default_factory=list)  # Everything our MCP tools returned.
+    seen: list[str] = field(default_factory=list)  # Everything Grafana returned.
 
 
 def why_it_stopped(message: ResultMessage) -> str | None:
@@ -75,7 +75,7 @@ async def _collect(run: Run, prompt: str, options, tracer, span, ask) -> None:
                         "\n".join(part.get("text", "") for part in block.content)
                         if isinstance(block.content, list) else block.content or ""
                     )
-                    if call.name.startswith("mcp__") and not block.is_error:
+                    if call.name.startswith("mcp__grafana__") and not block.is_error:
                         run.seen.append(text)
                     record_tool(tracer, call.name, call.input, text, started, now, bool(block.is_error))
         elif isinstance(message, ResultMessage):

@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/veerasuravaram/alert-to-pr-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/veerasuravaram/alert-to-pr-agent/actions/workflows/tests.yml)
 
-Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. It runs on your own computer.
+Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. They work with web apps of any size and in any language, and run on your own computer.
 
 **See it work:** [this pull request](https://github.com/veerasuravaram/order-management/pull/1) was opened by the agents 1 minute 43 seconds after an error in the [demo app](https://github.com/veerasuravaram/order-management), for about $0.27 in Claude usage. The bug was added on purpose. Eleven seconds after a person approved the fix, it was merged and running in the demo's production copy.
 
@@ -12,7 +12,9 @@ flowchart TD
     grafana -->|alert| watcher[Watcher]
     watcher -->|one incident per problem| devops[DevOps agent: finds the cause]
     grafana -.->|logs and traces, read-only| devops
-    devops -->|unclear cause| report[Report only, no fix]
+    devops -->|unclear cause| deeper[Deeper investigation: reads the code, tests its theories]
+    deeper -->|still unclear| report[Report only, no fix]
+    deeper -->|cause proven by a test| coding
     devops -->|clear cause| coding[Coding agent: writes a test and a fix]
     coding --> checks{Checks in normal code}
     checks -->|refused, up to 3 attempts| coding
@@ -24,15 +26,15 @@ flowchart TD
     release -->|fails| back[Go back to the previous version]
 ```
 
-Only the two agents use AI. Normal code does everything else, including the approval check and the merge. Each incident is one OpenTelemetry trace, with every tool call, token count and cost.
+Only the two agents and the deeper investigation use AI. Normal code does everything else, including the approval check and the merge. Each incident is one OpenTelemetry trace, with every tool call, token count and cost.
 
-**Jump to:** [Run it](#run-it) · [How it works](#how-it-works) · [Get told about pull requests](#get-told-about-pull-requests) · [Settings](#settings) · [Safety](#safety) · [Limits](#limits)
+**Jump to:** [Run it](#run-it) · [How it works](#how-it-works) · [Unclear causes](#when-the-cause-is-unclear) · [Get told about pull requests](#get-told-about-pull-requests) · [Your app](#what-it-expects-from-your-app) · [Settings](#settings) · [Safety](#safety) · [Limits](#limits)
 
 Built with Python, the Claude Agent SDK, the official Grafana and GitHub MCP servers, OpenTelemetry and SQLite.
 
 ## Run it
 
-You need a Mac, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh), a Claude API key, and Grafana with Loki and Tempo. The [grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm) Docker image has all three. Set up Grafana and GitHub first, as described below.
+You need a Mac, [uv](https://docs.astral.sh/uv/), the tools that build and test your app, a Claude API key, and Grafana with Loki and Tempo. The [grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm) Docker image has all three. Set up Grafana and GitHub first, as described below.
 
 ```sh
 cp .env.example .env     # then fill it in
@@ -45,7 +47,7 @@ uv run python -m agent watch
 | `uv run python -m agent incidents` | Lists incidents, with their status and cost |
 | `uv run python -m agent report 1` | Shows the report for incident 1, and its fix |
 | `uv run python -m agent fix 1` | Tries again to fix incident 1, within what is left of its limit, then prints or opens the pull request |
-| `uv run python -m agent investigate 1` | Investigates incident 1 again, within what is left of its limit |
+| `uv run python -m agent investigate 1` | Investigates incident 1 again, and deeper if needed, within what is left of its limit |
 | `uv run python -m agent pr 1` | Prints or opens the pull request for incident 1 |
 | `uv run python -m agent release 1` | Checks the pull request of incident 1, and releases it if you approved it |
 | `uv run python -m agent close 1` | Closes incident 1, so the same problem can open a new one |
@@ -60,13 +62,45 @@ uv run python -m agent watch
 5. A new incident starts a trace, and its ID is saved so that later steps can join it.
 6. The DevOps agent reads the logs and traces, and writes a report. Its status is then one of these:
    - `ready_for_fix`: the cause is clear and needs a code change.
-   - `reported`: the cause is unclear, or no code change is needed.
+   - `unclear`: a deeper investigation comes next. It ends as `ready_for_fix` or `reported`.
+   - `reported`: the cause is still unclear, or no code change is needed.
    - `failed`: there is no report. It isn't retried by itself.
 7. The coding agent takes a `ready_for_fix` incident. In a fresh copy of the app, it writes a test that reproduces the error, fixes the code and runs the tests.
 8. Normal code checks the fix. A refused fix goes back to the agent with the reasons, up to `MAX_FIX_ATTEMPTS` times. The status is then `fix_ready` or `failed`.
 9. Normal code writes the pull request and, if `CREATE_PRS=true`, opens it through the official GitHub MCP server. The status is then `pr_open`.
 10. Normal code watches the pull request. If you approve it and `RELEASE_APPROVED_PRS=true`, it merges, backs up the data, restarts production and checks it. The status is then `deployed`, or `rolled_back` if the new version failed. The merged branch is deleted.
 11. Ten minutes later, the incident is closed if the alert is clear.
+
+## When the cause is unclear
+
+A stack trace shows where the app failed, but not always why. Common examples:
+
+| What happened | What the logs and traces show | What they don't show |
+| --- | --- | --- |
+| Two parts of the code disagree, such as on how a name is written | The line that failed | How the value got there |
+| Old data or a setting has an unexpected value | The query, without its values | The value, and what wrote it |
+| Two requests got in each other's way | One failed request | The other request, and the order |
+| The database was locked | The query that waited | What held the lock |
+| Another company's service didn't answer | The timeout | What went wrong on their side |
+| Memory or disk ran out | An error in an unrelated place | Memory and disk use |
+| The trace is missing, or the log has no stack trace | That something failed | Almost everything else |
+
+The DevOps agent then doesn't guess. A deeper investigation starts, which can:
+
+- read the code of the exact version in production, if `PROD_DIR` is set. Otherwise it reads `main`
+- read the last 30 commits and their changes
+- search 24 hours of logs and traces, and compare failed requests with ones that worked
+- write new tests, and run them in the sandbox to try each theory
+
+**A fix is only tried if a test proves the cause.** Normal code runs that test again on clean files. Its output must show the same error type at the same line as in production. A test that uses mocks, raises an error itself, names the error or writes to the database directly is refused, because it doesn't show how production got there.
+
+If nothing is proven, you get a report with every theory, what was ruled out, and what would settle it. Some causes can't be found this way: the agent can't see production's data, settings, memory or disk, or other companies' services.
+
+In one local test, an item type written "Baker's boxes" broke a page. The first look said "unclear" in 3 of 3 runs. The deeper investigation was run on two of them, and both times found the cause and proved it, in about 40 seconds and for about $0.30. An error with no stack trace stayed a report, as it should.
+
+It gets at most half of what is left of the incident's limit, so there is money for the fix.
+
+Slow pages and wrong numbers cause no error, so they never open an incident.
 
 ## Get told about pull requests
 
@@ -120,9 +154,9 @@ Messages sent with `say` can hold whole incident reports, so choose carefully wh
 
 ## What a fix must pass
 
-- The new test fails on the old code, with a server error on the same route.
+- The new test fails on the old code, and its output shows the same server error.
 - Every test passes on exactly what was committed.
-- No existing test, test setting or library was changed or deleted.
+- No existing test, test setting, build file or library was changed or deleted.
 - Nothing in it looks like a key.
 
 Changes to login, permissions or stored data are allowed, but they are pointed out.
@@ -152,14 +186,69 @@ The agents sign in as a GitHub App, because you can't approve a pull request ope
 ## Set up releases
 
 1. In `.env`, set `APPROVER` to your GitHub username, and `PROD_DIR` and `PROD_URL` to the production copy of your app. It must be a git clone on this computer.
-2. On GitHub, add a branch rule for `main`: require a pull request with one approval, dismiss old approvals when new commits are pushed, and require approval of the most recent push. Don't let the GitHub App bypass it. This is a second lock, in case the agents' own check is ever wrong.
-3. Set `RELEASE_APPROVED_PRS=true` when you want approved pull requests to be released.
+2. In `app.toml`, describe under `[release]` how your app is built and started, what data to back up, and which addresses to check.
+3. On GitHub, add a branch rule for `main`: require a pull request with one approval, dismiss old approvals when new commits are pushed, and require approval of the most recent push. Don't let the GitHub App bypass it. This is a second lock, in case the agents' own check is ever wrong.
+4. Set `RELEASE_APPROVED_PRS=true` when you want approved pull requests to be released.
 
 ## What it expects from your app
 
-A Python server tested with pytest through uv, and pages tested with Bun. Each server error must be a log line in Loki with the fields `http_request_method`, `http_route`, `error_type`, `trace_id` and `exception_stacktrace`.
+The agents aren't tied to a language, a framework or a size. They need three things.
 
-To be released, it must start with `python -m server`, build its pages with `bun run build`, read its settings from its own `.env`, and keep its data in `data/app.db` and `data/uploads`. After each start, `/` and `/static/main.js` must answer 200, and `/api/items` must answer 401 without a login.
+**1. Server errors in Grafana.** Each error is a log line in Loki with the fields `http_request_method`, `http_route`, `error_type`, `trace_id` and `exception_stacktrace`. These are the standard OpenTelemetry names, and OpenTelemetry has libraries for most languages. The stack trace may have the format of any language.
+
+**2. Tests that one command runs.** The agents work out the commands from your project files, in the main folder or up to two folders down. An app can have several parts, such as an API in Go and pages in JavaScript. All their tests must pass.
+
+| Found | Tested with | Tried here |
+| --- | --- | --- |
+| `pyproject.toml`, `requirements.txt` or `manage.py` | pytest, Django or unittest, installed with uv, Poetry or pip | uv with pytest |
+| `package.json` | Jest, Vitest, Mocha, Node's own test runner or Bun, installed with npm, pnpm, Yarn or Bun | Node's test runner, Bun |
+| `go.mod` | `go test` | |
+| `pom.xml`, `build.gradle` | Maven, Gradle | |
+| `Gemfile` | RSpec, Rails or Minitest | |
+| `composer.json` | PHPUnit | |
+| `*.sln`, `*.csproj` | `dotnet test` | |
+| `Cargo.toml` | `cargo test` | |
+| Anything else | The commands you write in `app.toml` | Java and Ruby |
+
+"Tried here" means that real tests ran in the sandbox. For the others, only the choice of commands is tested. If one of them doesn't fit your app, `app.toml` always wins.
+
+**3. A test that fails shows the error.** The error type and its place in the code, or a line such as `500 on GET /api/items`, must appear in the test's output. Most apps print this already.
+
+### Describe your app in app.toml
+
+You only need this file if the commands can't be worked out, or for releases. Copy [`app.example.toml`](app.example.toml) to `app.toml`, or put it elsewhere and set `APP_CONFIG`.
+
+```toml
+timeout = 900                      # Seconds for one test command, 300 by default
+
+[[stack]]
+name = "API"
+folder = "services/api"
+install = ["mix deps.get", "mix compile"]
+test = "mix test"
+test_one = "mix test {file}"
+test_files = ["test/**/*_test.exs"]
+
+[release]
+build = ["npm ci", "npm run build"]
+start = "node server.js"
+data = ["data/app.db", "data/uploads"]
+checks = { "/" = 200, "/api/orders" = 401 }
+```
+
+- **Another main branch:** set `branch = "develop"`. It is `main` by default.
+- **Tests that start a server:** set `local_network = true`. It is on for the languages that usually need it. Tests can then reach servers they start themselves, but not other programs on this computer. If the server uses a fixed port, list it in `local_ports`.
+- **Tests that need a database server:** they can't reach one, unless you list its port in `local_ports`. Only do that for a test database.
+- **Data in a database server:** give a `backup` and a `restore` command for releases, as shown in the example file.
+
+### Large apps
+
+In one local test, the app was a Node API inside a repo of about 5,000 files. The log had no error message, so the first look said "unclear". The deeper investigation then proved the cause: changing part of an address removed its city. The first fix passed. It took about 3 minutes and $0.62. A small Java app, described only in `app.toml`, was fixed first try for $0.14.
+
+- The agents search the code instead of reading all of it, and a repo can have several services.
+- Each test run starts from a fresh copy that shares its contents on disk, so even a large app is copied quickly.
+- Raise `timeout` if your tests take longer than 5 minutes, and `MAX_USD_PER_INCIDENT` if investigations stop too early.
+- The first install can take up to 30 minutes, and is repeated for each incident.
 
 ## Settings
 
@@ -168,6 +257,7 @@ Set these in `.env` or as environment variables. Variables that are already set 
 | Variable | Purpose |
 | --- | --- |
 | `APP_REPO` | The app to fix. Required |
+| `APP_CONFIG` | How to test and release the app, `./app.toml` by default. The file is optional |
 | `ANTHROPIC_API_KEY` | Your Claude API key |
 | `AGENT_MODEL` | `claude-opus-5-6` by default |
 | `MAX_USD_PER_INCIDENT` | Spending limit for each incident, $5 by default |
@@ -182,7 +272,7 @@ Set these in `.env` or as environment variables. Variables that are already set 
 | `CREATE_PRS` | `true` opens real pull requests. Otherwise they are only printed |
 | `APPROVER` | The GitHub user who is asked for a review, and whose approval counts |
 | `RELEASE_APPROVED_PRS` | `true` merges and releases approved pull requests |
-| `PROD_DIR`, `PROD_URL` | The production copy, and its address |
+| `PROD_DIR`, `PROD_URL` | The production copy, and its address. The deeper investigation reads the version there |
 | `DATA_DIR` | Incidents, traces and working copies, `./data` by default |
 
 ## See what the agents did
@@ -193,8 +283,12 @@ Each incident prints its trace ID when it opens. In Grafana, open Explore, choos
 
 - The Grafana token has the Viewer role, and the MCP server runs with its writing tools off.
 - The DevOps agent has three tools, all for reading logs and traces. It has no shell, files or web access.
+- The deeper investigation can read the app's code and history, and write new test files. It can't change the app or its tests, and has no shell or web access.
 - The coding agent can edit files in its own copy of the app and run the tests. It has no shell or web access.
-- Tests run in a macOS sandbox: no network, no other programs, no keys, and no reading your home folder or changing files. This part needs a Mac.
+- Tests run in a macOS sandbox, together with everything they start. They have no internet and no keys. They can't read your home folder, apart from the tools they need, and can only change a throwaway copy of the app. Only build and test tools can run. This part needs a Mac.
+- Production, Grafana and other programs on this computer are closed to tests, even when `local_network` is on.
+- Installing the app runs outside the sandbox, because it needs the internet. It only uses the version on your main branch, never the AI's changes, and gets none of the keys above.
+- The AI never chooses a command. It can only name a test file.
 - Code checks each "clear" cause: the trace ID and code line must appear in what Grafana returned. If not, the cause counts as unclear.
 - No AI can merge. One function in normal code does it, after checking that `APPROVER` approved the exact commit that was tested.
 - After a merge, normal code deletes the branch. It only deletes the agents' own `fix/incident-…` branches, and only if every commit was merged.
@@ -204,7 +298,7 @@ Each incident prints its trace ID when it opens. In Grafana, open Explore, choos
 - AI text in a pull request can't mention people, add links or pictures, or close issues.
 - An incident stops at `MAX_USD_PER_INCIDENT`, and all work stops at `MAX_USD_PER_DAY`. Cost is an estimate checked after each reply, so the last reply can go slightly over.
 - Keys and personal data are removed from reports and traces by pattern. This catches common forms, not every possible one.
-- The logs and traces it reads are sent to the Claude API.
+- The logs, traces, code and commit history that the agents read are sent to the Claude API.
 - The MCP server gets the Grafana token and no other key. Its usage reporting is turned off.
 - Alert text is treated as data: it is cut to 200 characters on one line.
 - If the alert rule is missing, paused or failing, the watcher says so instead of reporting that all is well.
@@ -218,7 +312,7 @@ Each incident prints its trace ID when it opens. In Grafana, open Explore, choos
 - Approve or close a pull request, but don't add commits to it. A changed pull request is untested, so it is never released.
 - If `main` changes while a pull request is open, it isn't merged when you approve it, because the result would be untested. Once the watcher says so, run `uv run python -m agent fix` with the incident's number. The new pull request replaces the old one.
 - After a release, the incident closes if the alert is clear for the moment. If nobody used the broken page since, that proves little.
-- Working copies, backups and traces are never deleted by themselves. They are in `data/` here and in `data/backups` of the production copy.
+- Working copies, backups and traces are never deleted by themselves. They are in `data/` here and in `data/backups` of the production copy, unless you change that in `app.toml`.
 
 ## Project layout
 
@@ -227,7 +321,10 @@ agent/
   watch.py                     Checks for alerts, and runs the next step
   alerts.py  incidents.py      What counts as one problem, and its status
   devops.py  report.py         The DevOps agent, and the checks on its report
+  deeper.py                    The deeper investigation, and the proof of its cause
   coding.py  workspace.py      The coding agent, and the checks on its fix
+  stacks.py                    How to install and test an app, in any language
+  errors.py                    Finds an error in the output of any language
   sandbox.py                   Runs the app's tests safely
   pulls.py  github.py          Pull requests
   approval.py                  Decides whether you approved

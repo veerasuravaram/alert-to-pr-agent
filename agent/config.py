@@ -4,6 +4,10 @@ import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from . import stacks
+from .stacks import App, StackError
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,6 +34,15 @@ def _whole_number(name: str, default: int, least: int) -> int:
     if not value.isdecimal() or int(value) < least:
         raise ConfigError(f"{name} must be a whole number, {least} or more.")
     return int(value)
+
+
+def _app(path: Path) -> App:
+    if os.environ.get("APP_CONFIG") and not path.is_file():
+        raise ConfigError(f"APP_CONFIG names a file that doesn't exist: {path}")
+    try:
+        return stacks.read(path) or App()
+    except StackError as error:
+        raise ConfigError(str(error)) from None
 
 
 def _dollars(name: str, default: float) -> float:
@@ -64,6 +77,16 @@ class Settings:
     release_approved: bool
     prod_dir: Path | None
     prod_url: str
+    app: App
+
+    @property
+    def closed_ports(self) -> tuple[int, ...]:
+        """Tests may never reach these on this computer: production, Grafana and its data intake."""
+        ports = {4317, 4318}
+        for url in (self.prod_url, self.grafana_url, self.otlp_endpoint):
+            address = urlsplit(url)
+            ports.add(address.port or (443 if address.scheme == "https" else 80))
+        return tuple(sorted(ports))
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -91,5 +114,6 @@ class Settings:
             release_approved=os.environ.get("RELEASE_APPROVED_PRS", "").strip().lower() == "true",
             prod_dir=Path(os.environ["PROD_DIR"]).expanduser() if os.environ.get("PROD_DIR") else None,
             prod_url=(os.environ.get("PROD_URL") or "http://127.0.0.1:8100").rstrip("/"),
+            app=_app(Path(os.environ.get("APP_CONFIG") or ROOT / "app.toml").expanduser()),
             github_server=Path(os.environ.get("GITHUB_MCP_SERVER") or ROOT / "data/bin/github-mcp-server"),
         )

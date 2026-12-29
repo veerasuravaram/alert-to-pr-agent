@@ -1,5 +1,7 @@
 """The incident report: its fields, the checks on it, and how it is shown."""
 
+from .errors import names_line
+
 TEXT = {"type": "string"}
 NULLABLE_TEXT = {"type": ["string", "null"]}
 FIELDS = {
@@ -18,7 +20,7 @@ FIELDS = {
     "trace_id": {**NULLABLE_TEXT, "description": "The trace that shows the error best"},
     "cause_is_clear": {"type": "boolean"},
     "likely_cause": {**TEXT, "description": "The cause, or what is known if it isn't clear"},
-    "code_file": {**NULLABLE_TEXT, "description": "Path inside the project, such as server/items.py"},
+    "code_file": {**NULLABLE_TEXT, "description": "Path inside the project, such as src/orders/routes.js"},
     "code_line": {"type": ["integer", "null"]},
     "needs_code_fix": {"type": "boolean"},
     "missing_information": {
@@ -39,9 +41,7 @@ def doubts(report: dict, seen: str) -> list[str]:
     if not report["trace_id"] or report["trace_id"] not in seen:
         found.append("The trace ID in the report wasn't in anything Grafana returned.")
     file, line = report["code_file"], report["code_line"]
-    if not file or not line or not any(
-        file in row and f"line {line}," in row for row in seen.replace("\\n", "\n").splitlines()
-    ):
+    if not file or not line or not names_line(seen, file, line):
         found.append("The code location in the report wasn't in any stack trace Grafana returned.")
     if not report["evidence"]:
         found.append("The report gives no evidence.")
@@ -50,11 +50,15 @@ def doubts(report: dict, seen: str) -> list[str]:
 
 def status_for(report: dict) -> str:
     """Only a clear cause that needs a code change goes on to the coding agent."""
+    if not report["cause_is_clear"] and not report.get("looked_deeper"):
+        return "unclear"
     return "ready_for_fix" if report["cause_is_clear"] and report["needs_code_fix"] else "reported"
 
 
 def render(incident, report: dict) -> str:
-    if not report["cause_is_clear"]:
+    if status_for(report) == "unclear":
+        result = "The logs and traces don't make the cause clear, so a deeper investigation is needed."
+    elif not report["cause_is_clear"]:
         result = "The cause is unclear, so no fix will be tried. This one needs you."
     elif not report["needs_code_fix"]:
         result = "The cause is clear, and it doesn't need a code change."
@@ -74,6 +78,15 @@ def render(incident, report: dict) -> str:
         "", "## Evidence", "",
         *[f"- {item['source'].capitalize()}: {item['fact']}" for item in report["evidence"]],
     ]
+    if proof := report.get("reproduction"):
+        lines += ["", "## Proof", "", f"On version {report['version']}, a test ({proof['file']}) caused the same error on the same line: "
+                  f"{proof['result']}.", "", f"```{proof['file'].rsplit('.', 1)[-1]}", proof["test"].strip(), "```"]
+    if report.get("introduced_by"):
+        lines += ["", f"The cause came in with commit {report['introduced_by']}."]
+    if report.get("theories"):
+        lines += ["", "## Theories", "", *[
+            f"- {item['result'].capitalize()}: {item['theory']} {item['why']}" for item in report["theories"]
+        ]]
     if report["missing_information"]:
         lines += ["", "## Still missing", "", *[f"- {item}" for item in report["missing_information"]]]
     return "\n".join(lines)

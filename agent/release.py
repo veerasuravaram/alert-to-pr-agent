@@ -16,7 +16,7 @@ from .workspace import Workspace, WorkspaceError
 
 
 def _production(settings: Settings) -> Production:
-    return Production(settings.prod_dir, settings.prod_url, settings.app_repo)
+    return Production(settings.prod_dir, settings.prod_url, settings.app_repo, settings.app.release, settings.app.branch)
 
 
 def review(
@@ -34,7 +34,7 @@ def review(
     except (GitHubError, ValueError, KeyError) as error:
         _tell_once(incidents, incident, f"Can't check the pull request: {redact(str(error))[:300]}")
         return False
-    verdict = decide(pull, reviews, settings.approver, incident["pr_commit"])
+    verdict = decide(pull, reviews, settings.approver, incident["pr_commit"], settings.app.branch)
     if verdict.state in ("rejected", "merged", "changed"):
         # A merge by hand isn't released here: its result may differ from what was tested.
         if not incidents.claim(incident_id, "rejected" if verdict.state == "rejected" else "failed", ("pr_open",)):
@@ -111,10 +111,10 @@ def _release(settings, tracer, incident, branch, github, make_workspace, make_pr
         return "failed", "Not merged: this pull request was made for an earlier incident, so its tests aren't known here"
     fix = json.loads(incident["fix"])
     try:
-        workspace = make_workspace(settings.data_dir, settings.app_repo, incident["id"])
+        workspace = make_workspace(settings.data_dir, settings.app_repo, incident["id"], settings.app)
         tested = workspace.tree(fix["commit"])
-        if workspace.published_tree("main") != workspace.tree(f"{fix['commit']}^"):
-            return "failed", "Not merged: main has changed since the tests, so the result would be untested"
+        if workspace.published_tree(settings.app.branch) != workspace.tree(f"{fix['commit']}^"):
+            return "failed", f"Not merged: {settings.app.branch} has changed since the tests, so the result would be untested"
         if workspace.published_tree(branch) != tested:
             return "failed", "Not merged: the pull request's files differ from the tested files"
         production = make_production(settings)
@@ -137,7 +137,7 @@ def _release(settings, tracer, incident, branch, github, make_workspace, make_pr
         return "deployed", f"The fix is in production as {merged[:7]}, and the app works"
     except Exception as error:
         problem = redact(str(error))[:300]
-    note = f"main still holds the bad change {merged[:7]}, so please revert it"
+    note = f"{settings.app.branch} still holds the bad change {merged[:7]}, so please revert it"
     if not stopped:
         return "failed", f"Production wasn't touched: {problem}. {note}"
 

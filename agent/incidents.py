@@ -1,6 +1,7 @@
 """Remembers incidents, so that one problem is handled once.
 
-Status: open -> investigating -> ready_for_fix, reported or failed
+Status: open -> investigating -> ready_for_fix, unclear, reported or failed
+        unclear -> looking_deeper -> ready_for_fix or reported
         ready_for_fix -> fixing -> fix_ready or failed
         fix_ready -> opening_pr -> pr_open
         pr_open -> releasing -> deployed, rolled_back or failed
@@ -53,7 +54,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_problem
 """
 
 
-IN_PROGRESS = ("investigating", "fixing", "opening_pr", "releasing")
+IN_PROGRESS = ("investigating", "looking_deeper", "fixing", "opening_pr", "releasing")
 
 
 def now() -> str:

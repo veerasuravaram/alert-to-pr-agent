@@ -47,7 +47,8 @@ def body_for(incident, report: dict, fix: dict) -> str:
         f"- Error: `{redact(incident['title']).replace('`', '')}`",
         f"- First seen {plain(report['first_seen'])}, last seen {plain(report['last_seen'])}",
         f"- Trace ID: `{re.sub(r'[^0-9a-f]', '', report['trace_id'] or '')}`",
-        *bullets(f"{item['source'].capitalize()}: {item['fact']}" for item in report["evidence"]), "",
+        *bullets(f"{item['source'].capitalize()}: {item['fact']}" for item in report["evidence"]),
+        *_proof(report), "",
         "## Changes", "", *bullets(fix["changes"]), "",
         "## Test results", "",
         "Checked by code on exactly this commit:", "",
@@ -59,6 +60,17 @@ def body_for(incident, report: dict, fix: dict) -> str:
         f"Incident {incident['id']} · Problem ID: `{problem_id(incident)}` · Fix attempts: {fix['attempts']}",
     ]
     return "\n".join(lines)
+
+
+def _proof(report: dict) -> list[str]:
+    """What the deeper investigation adds, if there was one."""
+    lines = []
+    if report.get("reproduction"):
+        lines.append(f"- Proof: before the fix, code checked that a test causes the same error on the same line of "
+                     f"version `{report['version']}`.")
+    if report.get("introduced_by"):
+        lines.append(f"- Came in with commit {report['introduced_by']}")
+    return lines
 
 
 def find_existing(github: GitHub, incident) -> dict | None:
@@ -130,17 +142,18 @@ def _open(github, tracer, incident, fix, title, body, make_workspace, settings) 
             record_tool(tracer, name, arguments, answer or "failed", start, time.time_ns(), answer is None)
 
     existing = find_existing(github, incident)
-    workspace = make_workspace(settings.data_dir, settings.app_repo, incident["id"])
+    main = settings.app.branch
+    workspace = make_workspace(settings.data_dir, settings.app_repo, incident["id"], settings.app)
     commit = fix["commit"]
     branch = f"fix/incident-{incident['id']}-{commit[:7]}"
     wanted = workspace.tree(commit)
     if existing and workspace.published_tree(existing["head"]["ref"]) == wanted:
         return existing
     if workspace.published_tree(branch) != wanted:
-        if workspace.published_tree("main") != workspace.tree(f"{commit}^"):
-            raise GitHubError("main has changed since the fix was checked, so run the fix again")
+        if workspace.published_tree(main) != workspace.tree(f"{commit}^"):
+            raise GitHubError(f"{main} has changed since the fix was checked, so run the fix again")
         if workspace.published_tree(branch) is None:
-            call("create_branch", branch=branch, from_branch="main")
+            call("create_branch", branch=branch, from_branch=main)
         written, deleted = workspace.contents(commit)
         call("push_files", branch=branch, message=title, files=written)
         for path in deleted:
@@ -148,7 +161,7 @@ def _open(github, tracer, incident, fix, title, body, make_workspace, settings) 
         # What is on GitHub must be, byte for byte, what passed the checks.
         if workspace.published_tree(branch, tries=5, wanted=wanted) != wanted:
             raise GitHubError(f"branch {branch} on GitHub differs from the checked fix, so no pull request was opened")
-    call("create_pull_request", title=title, body=body, head=branch, base="main", maintainer_can_modify=False)
+    call("create_pull_request", title=title, body=body, head=branch, base=main, maintainer_can_modify=False)
     for _ in range(5):
         for pull in github.own_open_pulls():
             if pull["head"]["ref"] == branch:

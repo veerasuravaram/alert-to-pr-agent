@@ -88,10 +88,10 @@ def test_a_clear_cause_is_ready_for_a_fix(run, capsys):
     assert TRACE in shown and "server/items.py, line 42" in shown
 
 
-def test_an_unclear_cause_stops_at_the_report(run, capsys):
+def test_an_unclear_cause_is_left_for_a_deeper_look(run, capsys):
     unclear = {**REPORT, "cause_is_clear": False, "missing_information": ["The trace"]}
-    assert run(fake_claude(result(structured_output=unclear)))["status"] == "reported"
-    assert "no fix will be tried" in capsys.readouterr().out
+    assert run(fake_claude(result(structured_output=unclear)))["status"] == "unclear"
+    assert "deeper investigation is needed" in capsys.readouterr().out
 
 
 def test_an_error_raised_on_purpose_needs_no_fix(run):
@@ -106,12 +106,12 @@ def test_an_error_raised_on_purpose_needs_no_fix(run):
 def test_a_clear_cause_that_grafana_does_not_back_up_becomes_unclear(run, wrong):
     row = run(fake_claude(result(structured_output={**REPORT, **wrong})))
     report = json.loads(row["report"])
-    assert row["status"] == "reported"
+    assert row["status"] == "unclear"
     assert report["cause_is_clear"] is False and report["missing_information"]
 
 
 def test_a_failed_tool_call_is_not_evidence(run):
-    assert run(fake_claude(result(), tool_failed=True))["status"] == "reported"
+    assert run(fake_claude(result(), tool_failed=True))["status"] == "unclear"
 
 
 @pytest.mark.parametrize("final,reason", [

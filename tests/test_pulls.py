@@ -16,7 +16,7 @@ from agent.workspace import Workspace
 from .conftest import alert, rule
 from .test_coding import ANSWER
 from .test_devops import REPORT
-from .test_workspace import APP, FIXED, GOOD, origin, write  # noqa: F401
+from .test_workspace import APP, FIXED, GOOD, INCIDENT, origin, write  # noqa: F401
 
 
 def git(folder, *arguments):
@@ -82,7 +82,7 @@ def incident(real, incidents):
     workspace = Workspace(real.data_dir, real.app_repo, incident_id)
     workspace.prepare()
     write(workspace, GOOD)
-    checked = workspace.check("GET", "/api/average", "Handle no numbers")
+    checked = workspace.check(INCIDENT, {"code_file": "server/app.py"}, "Handle no numbers")
     assert checked.passed
     incidents.finish_fix(incident_id, "fix_ready", {
         **ANSWER, "sensitive": [], "commit": checked.commit, "attempts": 1, "tests": "All pass.",
@@ -181,7 +181,7 @@ def test_a_new_fix_replaces_the_older_pull_request(run, real, incidents, inciden
     workspace = Workspace(real.data_dir, real.app_repo, incident)
     workspace.prepare()
     write(workspace, GOOD)
-    checked = workspace.check("GET", "/api/average", "Handle no numbers")
+    checked = workspace.check(INCIDENT, {"code_file": "server/app.py"}, "Handle no numbers")
     incidents.finish_fix(incident, "fix_ready", {**json.loads(first["fix"]), "commit": checked.commit})
     done, row = run()
     assert done and row["pr_number"] == 2 and row["decision"] is None

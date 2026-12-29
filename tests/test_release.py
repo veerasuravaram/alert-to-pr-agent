@@ -17,6 +17,7 @@ from agent.approval import decide
 from agent.github import GitHubError
 from agent.production import Production, ProductionError
 from agent.release import follow_up, review
+from agent.stacks import Release
 from agent.workspace import Workspace
 
 from .conftest import alert, rule
@@ -67,6 +68,7 @@ def test_only_the_approvers_latest_word_on_the_tested_commit_counts(pull, review
 
 def test_without_an_approver_or_commit_nothing_is_approved():
     assert decide(PULL, [said(by="")], "", SHA).state == "waiting"
+    assert decide(PULL, [said()], "owner", SHA, "develop").state == "changed"
     assert decide({**PULL, "head": {"sha": None}}, [said(commit=None)], "owner", None).state == "waiting"
 
 
@@ -331,6 +333,12 @@ http.server.HTTPServer(("127.0.0.1", int(pathlib.Path(".env").read_text())), Pag
 '''
 
 
+RELEASE = Release(
+    start=".venv/bin/python -m server", data=("data/app.db", "data/uploads"),
+    checks={"/": 200, "/static/main.js": 200, "/api/items": 401},
+)
+
+
 @pytest.fixture
 def prod(tmp_path):
     with socket.socket() as probe:
@@ -350,7 +358,7 @@ def prod(tmp_path):
     with sqlite3.connect(folder / "data/app.db") as db:
         db.execute("CREATE TABLE items (name)")
         db.execute("INSERT INTO items VALUES ('before')")
-    made = Production(folder, f"http://127.0.0.1:{port}", str(folder))
+    made = Production(folder, f"http://127.0.0.1:{port}", str(folder), RELEASE)
     yield made
     try:
         if process := made.running():
@@ -397,18 +405,18 @@ def test_another_program_on_the_port_is_never_stopped(prod, tmp_path):
 
 
 def test_a_backup_brings_the_data_back_and_keeps_the_newer_data(prod):
-    (prod.data / "uploads/a.png").write_text("old picture")
+    (prod.folder / "data/uploads/a.png").write_text("old picture")
     backup = prod.back_up()
-    with sqlite3.connect(prod.data / "app.db") as db:
+    with sqlite3.connect(prod.folder / "data/app.db") as db:
         db.execute("UPDATE items SET name = 'after'")
     prod.restore(backup)
 
     def name(folder):
-        return sqlite3.connect(folder / "app.db").execute("SELECT name FROM items").fetchone()[0]
+        return sqlite3.connect(folder / "data/app.db").execute("SELECT name FROM items").fetchone()[0]
 
-    assert name(prod.data) == "before" and name(backup.with_name(backup.name + "-replaced")) == "after"
-    assert (backup / "uploads/a.png").read_text() == "old picture"
-    assert (backup / "app.db").stat().st_mode & 0o077 == 0
+    assert name(prod.folder) == "before" and name(backup.with_name(backup.name + "-replaced")) == "after"
+    assert (backup / "data/uploads/a.png").read_text() == "old picture"
+    assert (backup / "data/app.db").stat().st_mode & 0o077 == 0
 
 
 def test_the_app_never_gets_the_agents_keys(prod, monkeypatch):
@@ -420,4 +428,31 @@ def test_the_app_never_gets_the_agents_keys(prod, monkeypatch):
 @pytest.mark.parametrize("url", ["https://example.com:443", "http://10.0.0.5:8100", "http://127.0.0.1"])
 def test_production_must_be_on_this_computer(tmp_path, url):
     with pytest.raises(ProductionError, match="on this computer"):
-        Production(tmp_path, url, "x")
+        Production(tmp_path, url, "x", RELEASE)
+
+
+def test_any_app_can_be_built_started_and_backed_up(prod):
+    """Not Python: a shell build, a config file as data, and a database command."""
+    prod.release = Release(
+        start="/bin/sleep 30", build=("/bin/mkdir built",), data=("data/settings.json",),
+        backup="/bin/cp data/server.sql {backup}/dump", restore="/bin/cp {backup}/dump data/server.sql",
+    )
+    (prod.folder / "data/settings.json").write_text("old")
+    (prod.folder / "data/server.sql").write_text("old rows")
+    prod.use("HEAD")
+    assert (prod.folder / "built").is_dir()
+    backup = prod.back_up()
+    (prod.folder / "data/settings.json").write_text("new")
+    (prod.folder / "data/server.sql").write_text("new rows")
+    prod.restore(backup)
+    assert (prod.folder / "data/settings.json").read_text() == "old"
+    assert (prod.folder / "data/server.sql").read_text() == "old rows"
+    prod.start()
+    assert prod.started.args == ["/bin/sleep", "30"]
+    prod.started.kill()
+    prod.started.wait()
+
+
+def test_without_release_settings_nothing_is_released(tmp_path):
+    with pytest.raises(ProductionError, match=r"no \[release\] section"):
+        Production(tmp_path, "http://127.0.0.1:8100", "x", None)

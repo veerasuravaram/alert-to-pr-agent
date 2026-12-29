@@ -120,7 +120,7 @@ class GitHub:
         found = []
         for page in range(1, 11):
             answer = json.loads(self.call(
-                "list_pull_requests", state="open", base="main", perPage=100, page=page,
+                "list_pull_requests", state="open", base=self.settings.app.branch, perPage=100, page=page,
             )) or []
             pulls = answer if isinstance(answer, list) else answer["pull_requests"]
             found += pulls
@@ -150,7 +150,7 @@ class GitHub:
         if not self.settings.release_approved:
             raise GitHubError("RELEASE_APPROVED_PRS is not true, so nothing may be merged")
         pull, reviews = self.pull_with_reviews(number)
-        verdict = decide(pull, reviews, self.settings.approver, commit)
+        verdict = decide(pull, reviews, self.settings.approver, commit, self.settings.app.branch)
         if verdict.state != "approved":
             raise GitHubError(f"not merged: {verdict.reason}")
         # GitHub itself refuses if the pull request changes between this check and the merge.

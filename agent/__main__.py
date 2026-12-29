@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from . import coding, devops, pulls, release
+from . import coding, deeper, devops, pulls, release
 from .config import ROOT, ConfigError, Settings, load_env_file
 from .incidents import IN_PROGRESS, Incidents
 from .locks import hold
@@ -73,6 +73,8 @@ def main() -> None:
                     done = done and pulls.open_pull(settings, incidents, tracer, args.id)
                 else:
                     done = devops.investigate(settings, incidents, tracer, args.id, retry=True)
+                    if done and incidents.get(args.id)["status"] == "unclear":
+                        done = deeper.look(settings, incidents, tracer, args.id)
                 if not done:
                     sys.exit(1)
         except KeyboardInterrupt:

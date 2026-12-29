@@ -24,14 +24,17 @@ Grafana, then report what you found. A coding agent acts on your report, so a wr
 more than an honest "unclear".
 
 How to work:
-- Find the error logs for the incident. Their exception_stacktrace field lists the lines of the \
-app's own code that the error passed through, with the failing line last. Then open a matching trace \
+- Find the error logs for the incident. Their exception_stacktrace field shows the code that the \
+error passed through. The app can use any language: Python lists the failing line last, and most others \
+list it first. Skip the lines of libraries. Then open a matching trace \
 for the exception message and the queries that ran. The trace's own stack trace is often cut short.
 - If there are several errors, check whether they share one cause.
 - Set cause_is_clear to true only when a stack trace you read shows which line failed and the \
 evidence explains why. If the trace is missing, or more than one cause fits, set it to false and \
 list what would settle it. Then also set needs_code_fix to false.
-- Give code_file and code_line as the last line in exception_stacktrace.
+- Give code_file and code_line as the app's own line that failed, as the stack trace names it. Give the \
+file's path inside the project, without the server's own folders. In a Java stack trace, work the path \
+out from the package name.
 - Set needs_code_fix to false when the code did what it was written to do, such as an error raised \
 on purpose for a test.
 - Say only what the evidence supports. Leave out personal data, keys and full SQL values.
@@ -64,7 +67,7 @@ def options_for(settings: Settings, budget_usd: float) -> ClaudeAgentOptions:
     )
 
 
-def prompt_for(incident) -> str:
+def prompt_for(incident, look_back=timedelta(minutes=15)) -> str:
     opened = datetime.fromisoformat(incident["opened_at"])
     details = {name: incident[name] for name in ("service", "environment", "method", "route", "error_type")}
     selector = (
@@ -75,7 +78,7 @@ def prompt_for(incident) -> str:
         "Investigate this incident. The details come from an alert:\n"
         f"{json.dumps(details, indent=2)}\n\n"
         f"Alert opened: {opened.isoformat()}\n"
-        f"Search from {(opened - timedelta(minutes=15)).isoformat()} "
+        f"Search from {(opened - look_back).isoformat()} "
         f"to {datetime.now(UTC).isoformat(timespec='seconds')}.\n"
         f"Loki stream for this app: {selector}\n"
         "Log fields you can filter on: http_route, http_request_method, error_type, trace_id.\n"
@@ -89,7 +92,7 @@ def investigate(
     retry: bool = False, ask=query,
 ) -> bool:
     """Write the report for one incident. Return False if there is none."""
-    allowed = ("open", "reported", "ready_for_fix", "fix_ready", "failed") if retry else ("open",)
+    allowed = ("open", "reported", "unclear", "ready_for_fix", "fix_ready", "failed") if retry else ("open",)
     found = incidents.get(incident_id)
     incident_before = found["status"] if found else ""
     incident = incidents.claim(incident_id, "investigating", allowed)

@@ -9,7 +9,7 @@ class Verdict:
     reason: str
 
 
-def decide(pull: dict, reviews: list[dict], approver: str, commit: str) -> Verdict:
+def decide(pull: dict, reviews: list[dict], approver: str, commit: str, branch: str = "main") -> Verdict:
     """Only the approver's latest review counts, and only for the exact commit that was tested."""
     if not approver:
         return Verdict("waiting", "APPROVER is not set")
@@ -19,8 +19,8 @@ def decide(pull: dict, reviews: list[dict], approver: str, commit: str) -> Verdi
         return Verdict("merged", "it was already merged on GitHub")
     if pull.get("state") != "open":
         return Verdict("rejected", "the pull request was closed")
-    if (pull.get("base") or {}).get("ref") != "main":
-        return Verdict("changed", "it no longer goes into main")
+    if (pull.get("base") or {}).get("ref") != branch:
+        return Verdict("changed", f"it no longer goes into {branch}")
     if (pull.get("head") or {}).get("sha") != commit:
         return Verdict("changed", "it was changed after its tests, so the new version is untested")
     if (pull.get("user") or {}).get("login", "").lower() == approver.lower():

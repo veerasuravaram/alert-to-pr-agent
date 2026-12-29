@@ -1,6 +1,7 @@
 """Updates, restarts and checks the production copy of the app on this computer."""
 
 import os
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -13,20 +14,25 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .stacks import Release
+
 
 class ProductionError(Exception):
     """A step in production failed."""
 
 
 class Production:
-    def __init__(self, folder: Path | None, url: str, app_repo: str):
+    def __init__(self, folder: Path | None, url: str, app_repo: str, release: Release | None, branch: str = "main"):
         if folder is None:
             raise ProductionError("PROD_DIR is not set")
+        if release is None:
+            raise ProductionError("app.toml has no [release] section, so it isn't known how to start the app")
         address = urlsplit(url)
         if address.scheme != "http" or address.hostname not in ("127.0.0.1", "localhost") or not address.port:
             raise ProductionError("PROD_URL must be on this computer, such as http://127.0.0.1:8100")
         self.folder, self.port, self.app_repo = folder.resolve(), address.port, app_repo
-        self.data = self.folder / "data"
+        self.branch = branch
+        self.release, self.log = release, self.folder / release.log
         self.started: subprocess.Popen | None = None
 
     def _env(self) -> dict:
@@ -59,7 +65,9 @@ class Production:
         folder = subprocess.run(
             ["lsof", "-a", "-p", found[0], "-d", "cwd", "-Fn"], capture_output=True, text=True,
         ).stdout
-        if len(set(found)) != 1 or f"n{self.folder}" not in folder.splitlines():
+        if len(set(found)) != 1 or not any(
+            line == f"n{self.folder}" or line.startswith(f"n{self.folder}/") for line in folder.splitlines()
+        ):
             raise ProductionError(f"port {self.port} is used by another program")
         return int(found[0])
 
@@ -89,48 +97,58 @@ class Production:
 
     def back_up(self) -> Path:
         """Copy the data while the app is stopped, so that the copy is complete."""
-        target = self.data / "backups" / f"{datetime.now():%Y%m%d-%H%M%S-%f}"
+        target = self.folder / self.release.backups / f"{datetime.now():%Y%m%d-%H%M%S-%f}"
         target.mkdir(parents=True, mode=0o700)
-        self._copy_data(self.data, target)
+        self._copy_data(self.folder, target)
+        self._data_command(self.release.backup, target)
         return target
 
     def restore(self, backup: Path) -> None:
         """Put a backup back, and keep the newer data beside it."""
-        self._copy_data(self.data, Path(f"{backup}-replaced"))
-        for extra in ("app.db-wal", "app.db-shm"):
-            (self.data / extra).unlink(missing_ok=True)
-        self._copy_data(backup, self.data)
+        self._copy_data(self.folder, Path(f"{backup}-replaced"))
+        self._copy_data(backup, self.folder)
+        self._data_command(self.release.restore, backup)
 
-    @staticmethod
-    def _copy_data(source: Path, target: Path) -> None:
-        target.mkdir(parents=True, exist_ok=True)
-        if (source / "app.db").exists():
-            copy = target / "app.db.new"
-            copy.unlink(missing_ok=True)
-            with closing(sqlite3.connect(source / "app.db")) as old, closing(sqlite3.connect(copy)) as new:
-                old.backup(new)
-            os.chmod(copy, 0o600)
-            copy.replace(target / "app.db")
-        if (source / "uploads").is_dir():
-            shutil.copytree(source / "uploads", target / "uploads", dirs_exist_ok=True)
+    def _data_command(self, command: str, backup: Path) -> None:
+        if command:
+            self._command(*(word.replace("{backup}", str(backup)) for word in shlex.split(command)), timeout=3600)
+
+    def _copy_data(self, source: Path, target: Path) -> None:
+        for name in self.release.data:
+            old, new = source / name, target / name
+            new.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if old.is_dir():
+                shutil.copytree(old, new, dirs_exist_ok=True)
+            elif old.is_file():
+                copy = new.with_name(f"{new.name}.new")
+                copy.unlink(missing_ok=True)
+                if _is_sqlite(old):  # This also saves changes that are still in the files beside it.
+                    with closing(sqlite3.connect(old)) as db, closing(sqlite3.connect(copy)) as saved:
+                        db.backup(saved)
+                    for extra in ("-wal", "-shm"):
+                        new.with_name(new.name + extra).unlink(missing_ok=True)
+                else:
+                    shutil.copy2(old, copy)
+                os.chmod(copy, 0o600)
+                copy.replace(new)
 
     def fetch(self, commit: str) -> str:
         """Get a version from the app's repo, and return the ID of its exact contents."""
-        self._git("fetch", "--quiet", self.app_repo, "refs/heads/main")
+        self._git("fetch", "--quiet", self.app_repo, f"refs/heads/{self.branch}")
         self._git("merge-base", "--is-ancestor", commit, "FETCH_HEAD")
         return self._git("rev-parse", f"{commit}^{{tree}}")
 
     def use(self, commit: str) -> None:
         """Switch the files to a version. Files that git doesn't track, such as data, stay."""
         self._git("reset", "--quiet", "--hard", commit)
-        self._command("uv", "sync", "--quiet", "--frozen", "--no-dev")
-        self._command("bun", "run", "build")
+        for command in self.release.build:
+            self._command(*shlex.split(command), timeout=1800)
 
     def start(self) -> None:
-        self.data.mkdir(exist_ok=True)
-        with open(self.data / "server.log", "a") as log:
+        self.log.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.log, "a") as log:
             self.started = subprocess.Popen(
-                [str(self.folder / ".venv" / "bin" / "python"), "-m", "server"], cwd=self.folder,
+                shlex.split(self.release.start), cwd=self.folder,
                 env=self._env(), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 start_new_session=True,  # It keeps running when the agents stop.
             )
@@ -146,8 +164,8 @@ class Production:
             return 0
 
     def check(self, tries: int = 60) -> None:
-        """The app must serve its page and script, reach its database, and refuse visitors."""
-        wanted = {"/": 200, "/static/main.js": 200, "/api/items": 401}
+        """Each address in app.toml must give the expected status."""
+        wanted = self.release.checks
         for attempt in range(tries):
             if attempt:
                 time.sleep(0.5)
@@ -158,3 +176,8 @@ class Production:
                 return
         shown = ", ".join(f"{path} gave {code or 'no answer'}" for path, code in wrong.items())
         raise ProductionError(f"the app isn't working: {shown or 'no process is running'}")
+
+
+def _is_sqlite(path: Path) -> bool:
+    with open(path, "rb") as file:
+        return file.read(16) == b"SQLite format 3\0"

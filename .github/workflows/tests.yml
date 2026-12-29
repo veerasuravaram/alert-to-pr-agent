@@ -11,7 +11,7 @@ permissions:
 jobs:
   tests:
     runs-on: macos-26-intel # The sandbox needs macOS, and Arm Macs are often unavailable
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       UV_PYTHON: "3.12"
       UV_PYTHON_PREFERENCE: only-managed
