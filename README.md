@@ -24,6 +24,8 @@ flowchart TD
 
 Only the two agents use AI. Normal code does everything else, including the approval check and the merge. Each incident is one OpenTelemetry trace, with every tool call, token count and cost.
 
+**Jump to:** [Run it](#run-it) · [How it works](#how-it-works) · [Get told about pull requests](#get-told-about-pull-requests) · [Settings](#settings) · [Safety](#safety) · [Limits](#limits)
+
 Built with Python, the Claude Agent SDK, the official Grafana and GitHub MCP servers, OpenTelemetry and SQLite.
 
 ## Run it
@@ -40,7 +42,7 @@ uv run python -m agent watch
 | `uv run python -m agent watch` | Checks for alerts every minute, then investigates and fixes new incidents, which costs money. Stop it with Ctrl+C |
 | `uv run python -m agent incidents` | Lists incidents, with their status and cost |
 | `uv run python -m agent report 1` | Shows the report for incident 1, and its fix |
-| `uv run python -m agent fix 1` | Tries again to fix incident 1, within what is left of its limit |
+| `uv run python -m agent fix 1` | Tries again to fix incident 1, within what is left of its limit, then prints or opens the pull request |
 | `uv run python -m agent investigate 1` | Investigates incident 1 again, within what is left of its limit |
 | `uv run python -m agent pr 1` | Prints or opens the pull request for incident 1 |
 | `uv run python -m agent release 1` | Checks the pull request of incident 1, and releases it if you approved it |
@@ -63,6 +65,56 @@ uv run python -m agent watch
 9. Normal code writes the pull request and, if `CREATE_PRS=true`, opens it through the official GitHub MCP server. The status is then `pr_open`.
 10. Normal code watches the pull request. If you approve it and `RELEASE_APPROVED_PRS=true`, it merges, backs up the data, restarts production and checks it. The status is then `deployed`, or `rolled_back` if the new version failed. The merged branch is deleted.
 11. Ten minutes later, the incident is closed if the alert is clear.
+
+## Get told about pull requests
+
+**Built in:** the watcher prints a line with the link in the terminal where it runs. Nothing else is built in yet.
+
+```text
+08:00:24  Pull request ready for your review: Load the dashboard when an item's reorder level is 0
+          https://github.com/veerasuravaram/order-management/pull/1
+```
+
+### Let GitHub tell you
+
+These need no code, and they work when you aren't looking at the terminal.
+
+| Where | How |
+| --- | --- |
+| Email or GitHub inbox | On your app's repo, choose **Watch**, **Custom**, **Pull requests**. In your GitHub notification settings, turn on email for repositories you watch |
+| Slack | Add [GitHub's Slack app](https://github.com/integrations/slack) to a channel, then run `/github subscribe <you>/<your-app>`. It also posts about issues, commits, releases and deployments, until you run `/github unsubscribe <you>/<your-app> issues commits releases deployments` |
+
+GitHub's phone app sends push notifications for review requests and mentions, but not for every new pull request. The agents don't request a review yet.
+
+### Add Slack, email or another service
+
+[`agent/notify.py`](agent/notify.py) is the placeholder for other services. Every message goes through its two functions, so nothing else has to change:
+
+| Function | Called for |
+| --- | --- |
+| `pull_ready(title, url)` | A new pull request |
+| `say(message)` | Everything else: new incidents, reports, releases, rollbacks and problems |
+
+For example, this sends new pull requests to a [Slack incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/). Put its address in `.env` as `SLACK_WEBHOOK_URL`, and treat it like a password.
+
+```python
+import json
+import os
+import urllib.request
+
+
+def pull_ready(title: str, url: str) -> None:
+    say(f"Pull request ready for your review: {title}\n          {url}")
+    if webhook := os.environ.get("SLACK_WEBHOOK_URL"):
+        body = json.dumps({"text": f"Pull request ready for your review: {title}\n{url}"}).encode()
+        request = urllib.request.Request(webhook, body, {"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(request, timeout=5).close()
+        except Exception:  # A Slack problem must never stop the agents.
+            say("Slack couldn't be reached.")
+```
+
+Messages sent with `say` can hold whole incident reports, so choose carefully which of them leave your computer.
 
 ## What a fix must pass
 
@@ -107,6 +159,33 @@ A Python server tested with pytest through uv, and pages tested with Bun. Each s
 
 To be released, it must start with `python -m server`, build its pages with `bun run build`, read its settings from its own `.env`, and keep its data in `data/app.db` and `data/uploads`. After each start, `/` and `/static/main.js` must answer 200, and `/api/items` must answer 401 without a login.
 
+## Settings
+
+Set these in `.env` or as environment variables. Variables that are already set win over `.env`. Write values without quotes.
+
+| Variable | Purpose |
+| --- | --- |
+| `APP_REPO` | The app to fix. Required |
+| `ANTHROPIC_API_KEY` | Your Claude API key |
+| `AGENT_MODEL` | `claude-opus-5-6` by default |
+| `MAX_USD_PER_INCIDENT` | Spending limit for each incident, $5 by default |
+| `MAX_FIX_ATTEMPTS` | 3 by default |
+| `GRAFANA_URL`, `GRAFANA_SERVICE_ACCOUNT_TOKEN` | Your Grafana, and its read-only token |
+| `GRAFANA_ALERT_RULE_UID` | The alert rule to watch |
+| `POLL_SECONDS` | Time between checks, 60 by default and at least 10 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where the agents' own traces go, local Grafana by default |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` | The GitHub App, and where its key is |
+| `GITHUB_MCP_SERVER` | Where the GitHub MCP server is, `data/bin/github-mcp-server` by default |
+| `CREATE_PRS` | `true` opens real pull requests. Otherwise they are only printed |
+| `APPROVER` | The GitHub user whose approval counts |
+| `RELEASE_APPROVED_PRS` | `true` merges and releases approved pull requests |
+| `PROD_DIR`, `PROD_URL` | The production copy, and its address |
+| `DATA_DIR` | Incidents, traces and working copies, `./data` by default |
+
+## See what the agents did
+
+Each incident prints its trace ID when it opens. In Grafana, open Explore, choose Tempo and paste the ID. The trace shows each tool call with its parameters and result, the tokens, the cost and the time, up to the release.
+
 ## Safety
 
 - The Grafana token has the Viewer role, and the MCP server runs with its writing tools off.
@@ -127,6 +206,32 @@ To be released, it must start with `python -m server`, build its pages with `bun
 - Alert text is treated as data: it is cut to 200 characters on one line.
 - If the alert rule is missing, paused or failing, the watcher says so instead of reporting that all is well.
 
-Full traces are also kept in `data/traces.jsonl`, because Grafana cuts values longer than 2,048 bytes.
+## Limits
 
-Settings are explained in `.env.example`, including the limits per incident.
+- It only sees alerts that are active while the watcher runs. An error that comes and goes while it is stopped is missed.
+- It handles one incident at a time. Run only one watcher, because a second one marks the first one's unfinished work as failed.
+- The spending limit is for each incident. There is no limit for a day, so many different errors can add up.
+- An incident stays open until it is released or you close it, and the same problem doesn't open another one until then. Don't close an incident while an agent is working on it.
+- Approve or close a pull request, but don't add commits to it. A changed pull request is untested, so it is never released.
+- If `main` changes while a pull request is open, it isn't merged when you approve it, because the result would be untested. Once the watcher says so, close the pull request on GitHub, then run `uv run python -m agent fix` with the incident's number to get a new one.
+- After a release, the incident closes if the alert is clear for the moment. If nobody used the broken page since, that proves little.
+- Working copies, backups and traces are never deleted by themselves. They are in `data/` here and in `data/backups` of the production copy.
+
+## Project layout
+
+```text
+agent/
+  watch.py                     Checks for alerts, and runs the next step
+  alerts.py  incidents.py      What counts as one problem, and its status
+  devops.py  report.py         The DevOps agent, and the checks on its report
+  coding.py  workspace.py      The coding agent, and the checks on its fix
+  sandbox.py                   Runs the app's tests safely
+  pulls.py  github.py          Pull requests
+  approval.py                  Decides whether you approved
+  release.py  production.py    Merge, backup, restart and rollback
+  notify.py                    Messages to you. Add Slack or email here
+  privacy.py  tracing.py       Removes private data, and records each step
+tests/                         Run without network, keys or cost
+```
+
+Full traces are also kept in `data/traces.jsonl`, because Grafana cuts values longer than 2,048 bytes.
