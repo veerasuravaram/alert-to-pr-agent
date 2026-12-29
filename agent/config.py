@@ -25,12 +25,23 @@ def load_env_file(path: Path) -> None:
             os.environ.setdefault(key, value)
 
 
+def _whole_number(name: str, default: int, least: int) -> int:
+    value = os.environ.get(name) or str(default)
+    if not value.isdecimal() or int(value) < least:
+        raise ConfigError(f"{name} must be a whole number, {least} or more.")
+    return int(value)
+
+
 @dataclass(frozen=True)
 class Settings:
     max_usd_per_incident: float
     max_fix_attempts: int
     grafana_url: str
     grafana_token: str = field(repr=False)
+    alert_rule_uid: str
+    poll_seconds: int
+    otlp_endpoint: str
+    data_dir: Path
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -41,12 +52,13 @@ class Settings:
             usd = math.nan
         if not (math.isfinite(usd) and usd > 0):
             raise ConfigError("MAX_USD_PER_INCIDENT must be a number above 0, such as 5 or 2.50.")
-        attempts = os.environ.get("MAX_FIX_ATTEMPTS") or "3"
-        if not attempts.isdecimal() or int(attempts) < 1:
-            raise ConfigError("MAX_FIX_ATTEMPTS must be a whole number, 1 or more.")
         return cls(
             max_usd_per_incident=usd,
-            max_fix_attempts=int(attempts),
+            max_fix_attempts=_whole_number("MAX_FIX_ATTEMPTS", default=3, least=1),
             grafana_url=(os.environ.get("GRAFANA_URL") or "http://localhost:3000").rstrip("/"),
             grafana_token=os.environ.get("GRAFANA_SERVICE_ACCOUNT_TOKEN", ""),
+            alert_rule_uid=os.environ.get("GRAFANA_ALERT_RULE_UID") or "production-server-error",
+            poll_seconds=_whole_number("POLL_SECONDS", default=60, least=10),
+            otlp_endpoint=os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "http://localhost:4318",
+            data_dir=Path(os.environ.get("DATA_DIR") or ROOT / "data"),
         )

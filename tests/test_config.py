@@ -2,7 +2,7 @@ import pytest
 
 from agent.config import ConfigError, Settings
 
-NAMES = ("MAX_USD_PER_INCIDENT", "MAX_FIX_ATTEMPTS", "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN")
+NAMES = ("MAX_USD_PER_INCIDENT", "MAX_FIX_ATTEMPTS", "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "POLL_SECONDS")
 
 
 @pytest.fixture(autouse=True)
@@ -23,7 +23,7 @@ def test_limits_can_be_changed(monkeypatch):
     assert (settings.max_usd_per_incident, settings.max_fix_attempts) == (2.5, 1)
 
 
-@pytest.mark.parametrize("name", ["MAX_USD_PER_INCIDENT", "MAX_FIX_ATTEMPTS"])
+@pytest.mark.parametrize("name", ["MAX_USD_PER_INCIDENT", "MAX_FIX_ATTEMPTS", "POLL_SECONDS"])
 @pytest.mark.parametrize("value", ["0", "-1", "lots", "nan", "inf", "$5"])
 def test_a_bad_limit_stops_the_program(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
