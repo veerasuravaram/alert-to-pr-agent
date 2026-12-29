@@ -20,6 +20,7 @@ from .mcp_tools import ToolError, call_tool
 READ_TOOLS = ["list_pull_requests", "pull_request_read"]
 WRITE_TOOLS = ["create_branch", "push_files", "delete_file", "create_pull_request"]
 MERGE_TOOL = "merge_pull_request"
+OWN_BRANCH = re.compile(r"fix/incident-\d+-[0-9a-f]{7}")
 
 
 class GitHubError(Exception):
@@ -50,32 +51,38 @@ class GitHub:
         self._login = ""
         self._installation = ""
 
-    def _sign_in(self) -> None:
-        """Look up the app's own name and its access to this repo. MCP has no tool for this."""
-        if self._installation:
-            return
+    def _app_token(self) -> str:
         now = int(time.time())
         try:
-            token = jwt.encode(
+            return jwt.encode(
                 {"iat": now - 60, "exp": now + 300, "iss": self.settings.github_app_id},
                 self.settings.github_key_path.read_text(), algorithm="RS256",
             )
         except Exception:
             raise GitHubError("the GitHub App key can't be read") from None
+
+    def _sign_in(self) -> None:
+        """Look up the app's own name and its access to this repo. MCP has no tool for this."""
+        if self._installation:
+            return
+        token = self._app_token()
         app = self._api("/app", token)
         installation = self._api(f"/repos/{self.owner}/{self.repo}/installation", token)
         self._login, self._installation = f"{app['slug']}[bot]", str(installation["id"])
 
-    def _api(self, path: str, token: str) -> dict:
-        request = urllib.request.Request("https://api.github.com" + path, headers={
+    def _api(self, path: str, token: str, method: str = "GET", body: dict | None = None) -> dict:
+        data = json.dumps(body).encode() if body else None
+        request = urllib.request.Request("https://api.github.com" + path, data, method=method, headers={
             "Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
             "User-Agent": "alert-to-pr-agent",
         })
         try:
             with urllib.request.urlopen(request, timeout=20) as response:
-                return json.load(response)
+                return json.loads(response.read() or "{}")
         except urllib.error.HTTPError as error:
-            reason = {401: "refused the app's ID or key", 404: "says the app isn't installed on this repo"}
+            reason = {401: "refused the app's ID or key"}
+            if path.endswith("/installation"):
+                reason[404] = "says the app isn't installed on this repo"
             raise GitHubError(f"GitHub {reason.get(error.code, f'answered with {error.code}')}") from None
         except OSError:
             raise GitHubError("GitHub can't be reached") from None
@@ -154,3 +161,30 @@ class GitHub:
         if not answer.get("merged") or not re.fullmatch(r"[0-9a-f]{40}", answer.get("sha") or ""):
             raise GitHubError("GitHub didn't confirm the merge")
         return answer["sha"]
+
+    def delete_merged_branch(self, number: int) -> str | None:
+        """Delete the branch of a merged pull request. Return its name, or None if there is
+        nothing to delete. The official MCP server has no tool for this, so it asks GitHub's API."""
+        if not self.settings.create_prs:
+            raise GitHubError("CREATE_PRS is not true, so nothing may be deleted")
+        self._sign_in()
+        pull = json.loads(self.call("pull_request_read", method="get", pullNumber=number))
+        if not pull.get("merged"):
+            return None
+        branch, commit = pull["head"]["ref"], pull["head"]["sha"]
+        if pull["user"]["login"] != self._login or not OWN_BRANCH.fullmatch(branch):
+            raise GitHubError(f"{branch} isn't a branch that the agents made")
+        repo = f"/repos/{self.owner}/{self.repo}"
+        token = self._api(
+            f"/app/installations/{self._installation}/access_tokens", self._app_token(), "POST",
+            {"repositories": [self.repo], "permissions": {"contents": "write"}},
+        )["token"]
+        # An empty list means that it is already gone.
+        found = [ref for ref in self._api(f"{repo}/git/matching-refs/heads/{branch}", token)
+                 if ref["ref"] == f"refs/heads/{branch}"]
+        if not found:
+            return None
+        if found[0]["object"]["sha"] != commit:
+            raise GitHubError(f"{branch} has commits that weren't merged")
+        self._api(f"{repo}/git/refs/heads/{branch}", token, "DELETE")
+        return branch

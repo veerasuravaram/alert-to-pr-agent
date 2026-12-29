@@ -2,9 +2,33 @@
 
 Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. It runs on your own computer.
 
-**Built so far:** it watches one Grafana alert, opens one incident per problem, has Claude investigate it, and has a second agent fix the code in a separate copy of the app. It then prints the pull request, or opens it if you turn that on. Once you approve it on GitHub, normal code can merge it, restart production, and go back if the new version fails.
+**See it work:** [this pull request](https://github.com/veerasuravaram/order-management/pull/1) was opened by the agents 1 minute 43 seconds after an error in the [demo app](https://github.com/veerasuravaram/order-management), for about $0.27 in Claude usage. The bug was added on purpose. Eleven seconds after a person approved the fix, it was merged and running in the demo's production copy.
+
+```mermaid
+flowchart TD
+    app[Web app in production] -->|error logs and traces| grafana[Grafana]
+    grafana -->|alert| watcher[Watcher]
+    watcher -->|one incident per problem| devops[DevOps agent: finds the cause]
+    grafana -.->|logs and traces, read-only| devops
+    devops -->|unclear cause| report[Report only, no fix]
+    devops -->|clear cause| coding[Coding agent: writes a test and a fix]
+    coding --> checks{Checks in normal code}
+    checks -->|refused, up to 3 attempts| coding
+    checks -->|passed| pr[Pull request on GitHub]
+    pr --> person{A person reviews it}
+    person -->|closed| stop[Nothing is released]
+    person -->|approved| release[Merge, back up, restart, check]
+    release -->|works| app
+    release -->|fails| back[Go back to the previous version]
+```
+
+Only the two agents use AI. Normal code does everything else, including the approval check and the merge. Each incident is one OpenTelemetry trace, with every tool call, token count and cost.
+
+Built with Python, the Claude Agent SDK, the official Grafana and GitHub MCP servers, OpenTelemetry and SQLite.
 
 ## Run it
+
+You need a Mac, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh), a Claude API key, and Grafana with Loki and Tempo. The [grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm) Docker image has all three. Set up Grafana and GitHub first, as described below.
 
 ```sh
 cp .env.example .env     # then fill it in
@@ -37,7 +61,7 @@ uv run python -m agent watch
 7. The coding agent takes a `ready_for_fix` incident. In a fresh copy of the app, it writes a test that reproduces the error, fixes the code and runs the tests.
 8. Normal code checks the fix. A refused fix goes back to the agent with the reasons, up to `MAX_FIX_ATTEMPTS` times. The status is then `fix_ready` or `failed`.
 9. Normal code writes the pull request and, if `CREATE_PRS=true`, opens it through the official GitHub MCP server. The status is then `pr_open`.
-10. Normal code watches the pull request. If you approve it and `RELEASE_APPROVED_PRS=true`, it merges, backs up the data, restarts production and checks it. The status is then `deployed`, or `rolled_back` if the new version failed.
+10. Normal code watches the pull request. If you approve it and `RELEASE_APPROVED_PRS=true`, it merges, backs up the data, restarts production and checks it. The status is then `deployed`, or `rolled_back` if the new version failed. The merged branch is deleted.
 11. Ten minutes later, the incident is closed if the alert is clear.
 
 ## What a fix must pass
@@ -48,6 +72,17 @@ uv run python -m agent watch
 - Nothing in it looks like a key.
 
 Changes to login, permissions or stored data are allowed, but they are pointed out.
+
+## Set up Grafana
+
+1. Create a service account with the **Viewer** role, and put its token in `.env` as `GRAFANA_SERVICE_ACCOUNT_TOKEN`.
+2. Create an alert rule that runs every minute and fires when this Loki query is above 0. Change the service name to your app's:
+
+   ```
+   sum by (http_request_method, http_route, error_type) (count_over_time({service_name="order-management", deployment_environment_name="production"} | error_type != "" [5m]))
+   ```
+
+3. Give the rule the labels `environment` and `service`, and put its UID in `.env` as `GRAFANA_ALERT_RULE_UID`.
 
 ## Set up GitHub
 
@@ -80,6 +115,7 @@ To be released, it must start with `python -m server`, build its pages with `bun
 - Tests run in a macOS sandbox: no network, no other programs, no keys, and no reading your home folder or changing files. This part needs a Mac.
 - Code checks each "clear" cause: the trace ID and code line must appear in what Grafana returned. If not, the cause counts as unclear.
 - No AI can merge. One function in normal code does it, after checking that `APPROVER` approved the exact commit that was tested.
+- After a merge, normal code deletes the branch. It only deletes the agents' own `fix/incident-…` branches, and only if every commit was merged.
 - A failed release goes back to the previous version and the data from just before the update. Newer data is kept beside it. `main` keeps the bad change until you revert it.
 - Before a pull request is opened, the files on GitHub must match the checked fix exactly.
 - One problem gets one pull request. Only pull requests opened by the app itself count, so a stranger can't make it skip a problem.

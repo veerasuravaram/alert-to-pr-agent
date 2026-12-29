@@ -26,6 +26,7 @@ from .test_devops import REPORT
 from .test_workspace import FIXED, origin  # noqa: F401
 
 SHA = "a" * 40
+BRANCH = "fix/incident-1-1234567"
 PULL = {"state": "open", "merged": False, "draft": False, "user": {"login": "agent[bot]"},
         "head": {"sha": SHA}, "base": {"ref": "main"}}
 
@@ -109,17 +110,17 @@ class FakeProduction:
 def case(settings, incidents, tracer, origin, tmp_path):  # noqa: F811
     """An open pull request that holds exactly the tested fix."""
     folder = shutil.copytree(origin, tmp_path / "remote", ignore=shutil.ignore_patterns(".venv"))
-    settings = replace(settings, app_repo=str(folder), approver="owner", release_approved=True)
+    settings = replace(settings, app_repo=str(folder), approver="owner", create_prs=True, release_approved=True)
     [problem] = active_problems(rule(alert()))
     incident_id = incidents.open(problem, f"00-{'a' * 32}-{'b' * 16}-01")
-    git(folder, "switch", "--quiet", "-c", "fix")
+    git(folder, "switch", "--quiet", "-c", BRANCH)
     (folder / "server/app.py").write_text(FIXED)
     git(folder, "commit", "--quiet", "--all", "-m", "Fix")
     git(folder, "switch", "--quiet", "main")
     workspace = Workspace(settings.data_dir, str(folder), incident_id)
     workspace.prepare()
-    workspace.published_tree("fix")  # Brings the commit into the agent's own copy.
-    github = LocalGitHub(settings, folder, "fix")
+    workspace.published_tree(BRANCH)  # Brings the commit into the agent's own copy.
+    github = LocalGitHub(settings, folder, BRANCH)
     incidents.finish(incident_id, "ready_for_fix", 0.1, REPORT)
     incidents.finish_fix(incident_id, "fix_ready", {**ANSWER, "sensitive": [], "commit": github.head(), "attempts": 1})
     incidents.link_pull(incident_id, {"html_url": "https://github.com/example/shop/pull/1", "number": 1,
@@ -170,7 +171,7 @@ def test_an_approval_is_not_enough_while_releases_are_off(case):
 
 def test_a_commit_added_after_the_approval_is_not_merged(case):
     case.remote.approve()
-    git(case.remote.folder, "switch", "--quiet", "fix")
+    git(case.remote.folder, "switch", "--quiet", BRANCH)
     git(case.remote.folder, "commit", "--quiet", "--allow-empty", "-m", "Sneaky")
     git(case.remote.folder, "switch", "--quiet", "main")
     assert case.go() == (False, "failed") and case.remote.merges == 0
@@ -224,6 +225,59 @@ def test_it_says_so_if_going_back_fails(case, capsys):
     case.production.fail = ["start", "use old"]
     assert case.go() == (False, "failed")
     assert "PRODUCTION IS DOWN" in capsys.readouterr().out
+
+
+def test_the_branch_is_deleted_after_the_merge(case, capsys):
+    git(case.remote.folder, "branch", BRANCH + "8")  # A longer name must not match.
+    case.remote.approve()
+    assert case.go() == (True, "deployed")
+    assert case.remote.deleted == [BRANCH]
+    assert f"Deleted the merged branch {BRANCH}" in capsys.readouterr().out
+    assert case.remote.delete_merged_branch(1) is None  # Already gone.
+
+
+def test_the_branch_is_deleted_after_a_rollback_too(case):
+    case.remote.approve()
+    case.production.fail = ["check"]
+    assert case.go() == (False, "rolled_back") and case.remote.deleted == [BRANCH]
+
+
+def test_the_branch_is_deleted_after_a_merge_by_hand(case):
+    git(case.remote.folder, "merge", "--quiet", "--no-ff", "-m", "Merge", BRANCH)
+    case.remote.merged_head, case.remote.merges = case.remote.head(), 1
+    assert case.go() == (False, "failed") and case.remote.deleted == [BRANCH]
+
+
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_the_branch_of_an_unmerged_pull_request_stays(case, state):
+    case.remote.state = state
+    case.go()
+    assert case.remote.delete_merged_branch(1) is None and case.remote.deleted == []
+
+
+@pytest.mark.parametrize("spoil,reason", [
+    (lambda r: git(r.folder, "branch", "-f", BRANCH, "main"), "weren't merged"),
+    (lambda r: setattr(r, "author", "someone"), "isn't a branch that the agents made"),
+    (lambda r: setattr(r, "branch", "main"), "isn't a branch that the agents made"),
+])
+def test_only_the_agents_own_merged_commits_are_deleted(case, spoil, reason):
+    case.remote.approve()
+    case.remote.delete_merged_branch, delete = lambda _: None, case.remote.delete_merged_branch
+    case.go()
+    spoil(case.remote)
+    with pytest.raises(GitHubError, match=reason):
+        delete(1)
+    assert case.remote.deleted == []
+
+
+def test_a_branch_that_cannot_be_deleted_does_not_spoil_the_release(case, capsys):
+    def broken(_):
+        raise GitHubError("GitHub can't be reached")
+
+    case.remote.approve()
+    case.remote.delete_merged_branch = broken
+    assert case.go() == (True, "deployed")
+    assert "wasn't deleted" in capsys.readouterr().out
 
 
 def test_a_closed_pull_request_is_rejected(case, spans):

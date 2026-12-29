@@ -16,10 +16,33 @@ def git(folder, *arguments):
 class LocalGitHub(GitHub):
     def __init__(self, settings, folder, branch):
         self.settings, self.folder, self.branch = settings, folder, branch
+        self.owner, self.repo, self._login, self._installation = "example", "shop", "agent[bot]", "9"
+        self.commit, self.author, self.deleted = self.head(), "agent[bot]", []
         self.reviews, self.state, self.merges, self.before_merge = [], "open", 0, lambda: None
+        self.merged_head = None
 
     def head(self):
-        return git(self.folder, "rev-parse", self.branch)
+        try:
+            self.commit = git(self.folder, "rev-parse", "--verify", f"refs/heads/{self.branch}")
+        except subprocess.CalledProcessError:
+            pass  # The branch is gone, but GitHub still remembers its last commit.
+        return self.commit
+
+    def _app_token(self):
+        return "app-token"
+
+    def _api(self, path, token, method="GET", body=None):
+        if path.endswith("/access_tokens"):
+            assert body == {"repositories": ["shop"], "permissions": {"contents": "write"}}
+            return {"token": "short-lived"}
+        assert token == "short-lived"
+        name = path.split("/heads/")[1]
+        if method == "DELETE":
+            git(self.folder, "branch", "-D", name)
+            self.deleted.append(name)
+            return {}
+        listed = git(self.folder, "for-each-ref", "--format=%(refname) %(objectname)", f"refs/heads/{name}*")
+        return [{"ref": line.split()[0], "object": {"sha": line.split()[1]}} for line in listed.splitlines()]
 
     def approve(self, by="owner", state="APPROVED", commit=None):
         self.reviews.append({
@@ -34,10 +57,11 @@ class LocalGitHub(GitHub):
                 raise GitHubError("Head branch was modified")
             git(self.folder, "merge", "--quiet", "--no-ff", "-m", "Merge", self.branch)
             self.merges += 1
+            self.merged_head = self.head()
             return json.dumps({"merged": True, "sha": git(self.folder, "rev-parse", "main")})
         if arguments["method"] == "get_reviews":
             return json.dumps(self.reviews if arguments["page"] == 1 else [])
         return json.dumps({
-            "number": 1, "state": self.state, "merged": False, "draft": False, "user": {"login": "agent[bot]"},
-            "head": {"ref": self.branch, "sha": self.head()}, "base": {"ref": "main"},
+            "number": 1, "state": self.state, "merged": self.merges > 0, "draft": False, "user": {"login": self.author},
+            "head": {"ref": self.branch, "sha": self.merged_head or self.head()}, "base": {"ref": "main"},
         })

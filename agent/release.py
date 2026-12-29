@@ -38,6 +38,8 @@ def review(
     if verdict.state in ("rejected", "merged", "changed"):
         # A merge by hand isn't released here: its result may differ from what was tested.
         incidents.set_status(incident_id, "rejected" if verdict.state == "rejected" else "failed")
+    if verdict.state == "merged":
+        _delete_branch(tracer, incident, github)
     if verdict.state != "approved":
         if _tell_once(incidents, incident, f"{verdict.state}: {verdict.reason}"):
             with _span(tracer, incident, "review", incident_id) as span:
@@ -63,7 +65,22 @@ def review(
     else:
         incidents.set_status(incident_id, status)
     say(f"Incident {incident_id}: {message}.")
+    _delete_branch(tracer, incident, github)
     return status == "deployed"
+
+
+def _delete_branch(tracer, incident, github) -> None:
+    """Tidy up after a merge. A problem here never changes the result of the release."""
+    with _span(tracer, incident, "delete_branch", incident["id"]) as span:
+        try:
+            branch = github.delete_merged_branch(incident["pr_number"])
+            result = f"deleted {branch}" if branch else "nothing to delete"
+            if branch:
+                say(f"Deleted the merged branch {branch}.")
+        except Exception as error:
+            result = redact(str(error))[:300]
+            say(f"The branch of incident {incident['id']} wasn't deleted: {result}")
+        span.set_attribute("result", result)
 
 
 def _span(tracer, incident, name, incident_id):
