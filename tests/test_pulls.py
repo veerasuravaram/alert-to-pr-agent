@@ -29,10 +29,18 @@ def git(folder, *arguments):
 class FakeGitHub:
     def __init__(self, folder):
         self.folder, self.calls, self.pulls, self.tamper = folder, [], [], False
+        self.reviewers, self.broken = {}, ()
 
     def call(self, name, **given):
         self.calls.append(name)
-        if name == "create_branch":
+        if name in self.broken:
+            raise GitHubError(f"{name} failed")
+        if name == "update_pull_request":
+            if given.get("state") == "closed":
+                self.pulls = [pull for pull in self.pulls if pull["number"] != given["pullNumber"]]
+            else:
+                self.reviewers[given["pullNumber"]] = given["reviewers"]
+        elif name == "create_branch":
             git(self.folder, "branch", given["branch"], given["from_branch"])
         elif name in ("push_files", "delete_file"):
             git(self.folder, "switch", "--quiet", given["branch"])
@@ -45,7 +53,7 @@ class FakeGitHub:
             git(self.folder, "switch", "--quiet", "main")
         else:
             self.pulls.append({
-                "number": len(self.pulls) + 1, "html_url": f"https://github.com/example/shop/pull/{len(self.pulls) + 1}",
+                "number": self.calls.count(name), "html_url": f"https://github.com/example/shop/pull/{self.calls.count(name)}",
                 "title": given["title"], "body": given["body"], "user": {"login": "bot"},
                 "head": {"ref": given["head"], "sha": git(self.folder, "rev-parse", given["head"]).strip()},
             })
@@ -150,6 +158,36 @@ def test_one_problem_gets_one_pull_request(run, real, incidents, incident, remot
     assert already_open(real, incidents, again, connect=lambda _: remote) is True
     assert incidents.get(again)["pr_url"] == row["pr_url"]
     assert "already has a pull request" in capsys.readouterr().out and len(remote.pulls) == 1
+
+
+def test_you_are_asked_for_a_review(run, real, remote):
+    assert run(replace(real, approver="owner"))[1]["status"] == "pr_open"
+    assert remote.reviewers == {1: ["owner"]}
+
+
+def test_a_failed_review_request_keeps_the_pull_request(run, real, remote, capsys):
+    remote.broken = ("update_pull_request",)
+    done, row = run(replace(real, approver="owner"))
+    assert done and row["status"] == "pr_open" and len(remote.pulls) == 1
+    assert "couldn't be requested" in capsys.readouterr().out
+
+
+def test_a_new_fix_replaces_the_older_pull_request(run, real, incidents, incident, remote, capsys):
+    _, first = run()
+    incidents.set_decision(incident, "old news")
+    (remote.folder / "NOTES.md").write_text("Other work\n")
+    git(remote.folder, "add", "--all")
+    git(remote.folder, "commit", "--quiet", "-m", "Other work")
+    workspace = Workspace(real.data_dir, real.app_repo, incident)
+    workspace.prepare()
+    write(workspace, GOOD)
+    checked = workspace.check("GET", "/api/average", "Handle no numbers")
+    incidents.finish_fix(incident, "fix_ready", {**json.loads(first["fix"]), "commit": checked.commit})
+    done, row = run()
+    assert done and row["pr_number"] == 2 and row["decision"] is None
+    assert [pull["number"] for pull in remote.pulls] == [2]
+    assert git(remote.folder, "rev-parse", f"{row['pr_commit']}^{{tree}}").strip() == workspace.tree(checked.commit)
+    assert "Closed the older pull request" in capsys.readouterr().out
 
 
 def test_another_problem_is_not_skipped(run, real, incidents, remote):

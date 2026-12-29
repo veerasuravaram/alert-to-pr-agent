@@ -129,12 +129,13 @@ def _open(github, tracer, incident, fix, title, body, make_workspace, settings) 
         finally:
             record_tool(tracer, name, arguments, answer or "failed", start, time.time_ns(), answer is None)
 
-    if existing := find_existing(github, incident):
-        return existing
+    existing = find_existing(github, incident)
     workspace = make_workspace(settings.data_dir, settings.app_repo, incident["id"])
     commit = fix["commit"]
     branch = f"fix/incident-{incident['id']}-{commit[:7]}"
     wanted = workspace.tree(commit)
+    if existing and workspace.published_tree(existing["head"]["ref"]) == wanted:
+        return existing
     if workspace.published_tree(branch) != wanted:
         if workspace.published_tree("main") != workspace.tree(f"{commit}^"):
             raise GitHubError("main has changed since the fix was checked, so run the fix again")
@@ -151,6 +152,22 @@ def _open(github, tracer, incident, fix, title, body, make_workspace, settings) 
     for _ in range(5):
         for pull in github.own_open_pulls():
             if pull["head"]["ref"] == branch:
+                _after_opening(call, settings, pull, existing)
                 return pull
         time.sleep(1)
     raise GitHubError("the pull request was created but can't be found yet")
+
+
+def _after_opening(call, settings, pull, replaced) -> None:
+    """Extras. If one fails, the pull request still stands."""
+    if settings.approver:  # GitHub then notifies you itself.
+        try:
+            call("update_pull_request", pullNumber=pull["number"], reviewers=[settings.approver])
+        except GitHubError as error:
+            say(f"The pull request is open, but your review couldn't be requested: {redact(str(error))[:300]}")
+    if replaced:  # One problem keeps one open pull request.
+        try:
+            call("update_pull_request", pullNumber=replaced["number"], state="closed")
+            say(f"Closed the older pull request, because this one replaces it: {replaced['html_url']}")
+        except GitHubError as error:
+            say(f"Please close the older pull request {replaced['html_url']}: {redact(str(error))[:300]}")

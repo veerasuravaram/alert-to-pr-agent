@@ -32,9 +32,21 @@ def _whole_number(name: str, default: int, least: int) -> int:
     return int(value)
 
 
+def _dollars(name: str, default: float) -> float:
+    # A mistyped limit stops the program. It must never mean "no limit".
+    try:
+        usd = float(os.environ.get(name) or default)
+    except ValueError:
+        usd = math.nan
+    if not (math.isfinite(usd) and usd > 0):
+        raise ConfigError(f"{name} must be a number above 0, such as 5 or 2.50.")
+    return usd
+
+
 @dataclass(frozen=True)
 class Settings:
     max_usd_per_incident: float
+    max_usd_per_day: float
     max_fix_attempts: int
     grafana_url: str
     grafana_token: str = field(repr=False)
@@ -55,17 +67,11 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        # A mistyped limit stops the program. It must never mean "no limit".
-        try:
-            usd = float(os.environ.get("MAX_USD_PER_INCIDENT") or 5)
-        except ValueError:
-            usd = math.nan
-        if not (math.isfinite(usd) and usd > 0):
-            raise ConfigError("MAX_USD_PER_INCIDENT must be a number above 0, such as 5 or 2.50.")
         if not os.environ.get("APP_REPO"):
             raise ConfigError("APP_REPO is not set. It is the address of the app's git repository.")
         return cls(
-            max_usd_per_incident=usd,
+            max_usd_per_incident=_dollars("MAX_USD_PER_INCIDENT", default=5),
+            max_usd_per_day=_dollars("MAX_USD_PER_DAY", default=20),
             max_fix_attempts=_whole_number("MAX_FIX_ATTEMPTS", default=3, least=1),
             grafana_url=(os.environ.get("GRAFANA_URL") or "http://localhost:3000").rstrip("/"),
             grafana_token=os.environ.get("GRAFANA_SERVICE_ACCOUNT_TOKEN", ""),

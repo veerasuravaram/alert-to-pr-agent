@@ -155,7 +155,7 @@ def fix(
     retry: bool = False, ask=query, make_workspace=Workspace,
 ) -> bool:
     """Try to fix one incident in a separate copy of the app. Nothing is pushed."""
-    allowed = ("ready_for_fix", "fix_ready", "failed") if retry else ("ready_for_fix",)
+    allowed = ("ready_for_fix", "fix_ready", "failed", "rejected") if retry else ("ready_for_fix",)
     incident = incidents.claim(incident_id, "fixing", allowed)
     if incident is None:
         say(f"Incident {incident_id} can't be fixed now: it needs a report with a clear cause first.")
@@ -202,14 +202,17 @@ def _attempts(settings, incidents, tracer, incident, ask, make_workspace) -> tup
     for attempt in range(1, settings.max_fix_attempts + 1):
         if spent >= limit:
             return None, f"it reached the ${limit:g} limit after {attempt - 1} failed fixes"
+        left = min(limit - spent, settings.max_usd_per_day - incidents.spent_in_a_day())
+        if left <= 0:
+            return None, f"the ${settings.max_usd_per_day:g} daily limit is used up"
         with tracer.start_as_current_span("invoke_agent coding-agent", attributes={
             "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "coding-agent",
             "gen_ai.request.model": settings.model, "incident.id": incident_id,
-            "fix.attempt": attempt, "agent.budget_usd": limit - spent,
+            "fix.attempt": attempt, "agent.budget_usd": left,
         }) as span:
-            options = options_for(settings, workspace, limit - spent)
+            options = options_for(settings, workspace, left)
             run = run_agent(prompt_for(incident, last), options, tracer, span, TIMEOUT, ask)
-            cost = run.cost_usd if run.cost_known else limit - spent
+            cost = run.cost_usd if run.cost_known else left
             incidents.add_cost(incident_id, cost)
             spent += cost
             if run.output is None:

@@ -4,7 +4,8 @@ import sys
 
 from . import coding, devops, pulls, release
 from .config import ROOT, ConfigError, Settings, load_env_file
-from .incidents import Incidents
+from .incidents import IN_PROGRESS, Incidents
+from .locks import hold
 from .report import render
 from .tracing import make_provider
 from .watch import watch
@@ -39,6 +40,10 @@ def main() -> None:
             print(f"{row['id']}  {row['status']}  {row['title']}  opened {row['opened_at']}  ${row['spent_usd']:.2f}  {row['pr_url'] or ''}")
     elif args.command == "close":
         if not incidents.close(args.id):
+            row = incidents.get(args.id)
+            if row and row["status"] in IN_PROGRESS:
+                sys.exit(f"Incident {args.id} is being worked on ({row['status']}), so it can't be closed now. "
+                         "If no agent is running, start the watcher once to clear it.")
             sys.exit(f"There is no open incident {args.id}.")
         print(f"Incident {args.id} is closed.")
     elif args.command == "report":
@@ -55,6 +60,10 @@ def main() -> None:
             if args.command == "watch":
                 watch(settings, incidents, tracer)
             else:
+                # While this is held, a watcher won't start and take this work for abandoned.
+                working = hold(settings.data_dir / "command.lock", shared=True)
+                if not working:
+                    sys.exit("A watcher is just starting. Try again in a moment.")
                 if args.command == "pr":
                     done = pulls.open_pull(settings, incidents, tracer, args.id)
                 elif args.command == "release":

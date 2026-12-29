@@ -37,7 +37,8 @@ def review(
     verdict = decide(pull, reviews, settings.approver, incident["pr_commit"])
     if verdict.state in ("rejected", "merged", "changed"):
         # A merge by hand isn't released here: its result may differ from what was tested.
-        incidents.set_status(incident_id, "rejected" if verdict.state == "rejected" else "failed")
+        if not incidents.claim(incident_id, "rejected" if verdict.state == "rejected" else "failed", ("pr_open",)):
+            return False
     if verdict.state == "merged":
         _delete_branch(tracer, incident, github)
     if verdict.state != "approved":

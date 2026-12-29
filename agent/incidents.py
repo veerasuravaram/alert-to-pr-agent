@@ -13,7 +13,7 @@ Status: open -> investigating -> ready_for_fix, reported or failed
 import json
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .alerts import Problem
@@ -42,10 +42,18 @@ CREATE TABLE IF NOT EXISTS incidents (
     decision TEXT,
     deployed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS costs (
+    at TEXT NOT NULL,
+    incident_id INTEGER NOT NULL,
+    usd REAL NOT NULL
+);
 -- The database itself refuses a second open incident for the same problem.
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_per_problem
     ON incidents (key) WHERE status != 'closed';
 """
+
+
+IN_PROGRESS = ("investigating", "fixing", "opening_pr", "releasing")
 
 
 def now() -> str:
@@ -56,6 +64,7 @@ class Incidents:
     def __init__(self, data_dir: Path):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.path = data_dir / "incidents.db"
+        self.claimed: set[int] = set()  # What this program itself has worked on.
         self._run(self._prepare)
 
     def _run(self, work):
@@ -106,18 +115,28 @@ class Incidents:
     def claim(self, incident_id: int, new_status: str, allowed: tuple[str, ...]) -> sqlite3.Row | None:
         """Start work on an incident. Only one caller can claim it."""
         marks = ", ".join("?" * len(allowed))
-        return self._run(
+        row = self._run(
             lambda db: db.execute(
                 f"UPDATE incidents SET status = ? WHERE id = ? AND status IN ({marks}) RETURNING *",
                 (new_status, incident_id, *allowed),
             ).fetchone()
         )
+        if row:
+            self.claimed.add(incident_id)
+        return row
 
     def add_cost(self, incident_id: int, usd: float) -> None:
         """Save the cost at once, so that stopping the program can't lose it."""
-        self._run(lambda db: db.execute(
-            "UPDATE incidents SET spent_usd = spent_usd + ? WHERE id = ?", (usd, incident_id)
-        ))
+        def work(db):
+            db.execute("UPDATE incidents SET spent_usd = spent_usd + ? WHERE id = ?", (usd, incident_id))
+            db.execute("INSERT INTO costs VALUES (?, ?, ?)", (now(), incident_id, usd))
+        self._run(work)
+
+    def spent_in_a_day(self) -> float:
+        since = (datetime.now(UTC) - timedelta(hours=24)).isoformat(timespec="seconds")
+        return self._run(lambda db: db.execute(
+            "SELECT COALESCE(SUM(usd), 0) FROM costs WHERE at > ?", (since,)
+        ).fetchone()[0])
 
     def finish_fix(self, incident_id: int, status: str, fix: dict | None) -> None:
         self._run(lambda db: db.execute(
@@ -126,11 +145,11 @@ class Incidents:
         ))
 
     def finish(self, incident_id: int, status: str, spent_usd: float, report: dict | None) -> None:
+        self.add_cost(incident_id, spent_usd)
         self._run(
             lambda db: db.execute(
-                """UPDATE incidents SET status = ?, spent_usd = spent_usd + ?,
-                                        report = COALESCE(?, report) WHERE id = ?""",
-                (status, spent_usd, json.dumps(report) if report else None, incident_id),
+                "UPDATE incidents SET status = ?, report = COALESCE(?, report) WHERE id = ?",
+                (status, json.dumps(report) if report else None, incident_id),
             )
         )
 
@@ -152,8 +171,8 @@ class Incidents:
     def link_pull(self, incident_id: int, pull: dict) -> None:
         """Save the pull request and the exact commit it was opened with."""
         self._run(lambda db: db.execute(
-            """UPDATE incidents SET status = 'pr_open', pr_url = ?, pr_number = ?, pr_commit = ?
-               WHERE id = ?""",
+            """UPDATE incidents SET status = 'pr_open', pr_url = ?, pr_number = ?, pr_commit = ?,
+                                    decision = NULL WHERE id = ?""",
             (pull["html_url"], pull["number"], pull["head"]["sha"], incident_id),
         ))
 
@@ -168,28 +187,24 @@ class Incidents:
         )
         return [row["id"] for row in rows]
 
-    def release_unfinished(self) -> list[int]:
-        self._run(lambda db: db.execute(  # The fix is still there, so only this step is repeated.
-            "UPDATE incidents SET status = 'fix_ready' WHERE status = 'opening_pr'"
-        ))
-        return self._release_paid_work()
-
-    def _release_paid_work(self) -> list[int]:
-        """Mark work that a stopped program left behind. It isn't retried."""
-        rows = self._run(
-            lambda db: db.execute(
-                "UPDATE incidents SET status = 'failed' WHERE status IN ('investigating', 'fixing', 'releasing') RETURNING id"
-            ).fetchall()
-        )
-        return [row["id"] for row in rows]
+    def release_unfinished(self, only_mine: bool = False) -> list[int]:
+        """Mark work that was left unfinished. It isn't retried, because it may have cost money."""
+        found = [
+            row for row in self.all()
+            if row["status"] in IN_PROGRESS and (not only_mine or row["id"] in self.claimed)
+        ]
+        for row in found:  # An unopened pull request still has its fix, so only that step is repeated.
+            self.set_status(row["id"], "fix_ready" if row["status"] == "opening_pr" else "failed")
+        return [row["id"] for row in found if row["status"] != "opening_pr"]
 
     def close(self, incident_id: int) -> bool:
-        """After this, the same problem opens a new incident."""
+        """After this, the same problem opens a new incident. Work in progress can't be closed."""
+        marks = ", ".join("?" * len(IN_PROGRESS))
         return self._run(
             lambda db: db.execute(
-                """UPDATE incidents SET status = 'closed', closed_at = ?
-                   WHERE id = ? AND status != 'closed'""",
-                (now(), incident_id),
+                f"""UPDATE incidents SET status = 'closed', closed_at = ?
+                    WHERE id = ? AND status NOT IN ('closed', {marks})""",
+                (now(), incident_id, *IN_PROGRESS),
             ).rowcount
         ) == 1
 

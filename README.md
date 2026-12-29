@@ -1,5 +1,7 @@
 # Alert to PR agent
 
+[![Tests](https://github.com/veerasuravaram/alert-to-pr-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/veerasuravaram/alert-to-pr-agent/actions/workflows/tests.yml)
+
 Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. It runs on your own computer.
 
 **See it work:** [this pull request](https://github.com/veerasuravaram/order-management/pull/1) was opened by the agents 1 minute 43 seconds after an error in the [demo app](https://github.com/veerasuravaram/order-management), for about $0.27 in Claude usage. The bug was added on purpose. Eleven seconds after a person approved the fix, it was merged and running in the demo's production copy.
@@ -84,7 +86,7 @@ These need no code, and they work when you aren't looking at the terminal.
 | Email or GitHub inbox | On your app's repo, choose **Watch**, **Custom**, **Pull requests**. In your GitHub notification settings, turn on email for repositories you watch |
 | Slack | Add [GitHub's Slack app](https://github.com/integrations/slack) to a channel, then run `/github subscribe <you>/<your-app>`. It also posts about issues, commits, releases and deployments, until you run `/github unsubscribe <you>/<your-app> issues commits releases deployments` |
 
-GitHub's phone app sends push notifications for review requests and mentions, but not for every new pull request. The agents don't request a review yet.
+When `APPROVER` is set, the agents also request a review from that user on each pull request. GitHub then notifies you as your own settings say, and its phone app can send a push notification.
 
 ### Add Slack, email or another service
 
@@ -169,6 +171,7 @@ Set these in `.env` or as environment variables. Variables that are already set 
 | `ANTHROPIC_API_KEY` | Your Claude API key |
 | `AGENT_MODEL` | `claude-opus-5-6` by default |
 | `MAX_USD_PER_INCIDENT` | Spending limit for each incident, $5 by default |
+| `MAX_USD_PER_DAY` | Spending limit for all incidents in any 24 hours, $20 by default |
 | `MAX_FIX_ATTEMPTS` | 3 by default |
 | `GRAFANA_URL`, `GRAFANA_SERVICE_ACCOUNT_TOKEN` | Your Grafana, and its read-only token |
 | `GRAFANA_ALERT_RULE_UID` | The alert rule to watch |
@@ -177,7 +180,7 @@ Set these in `.env` or as environment variables. Variables that are already set 
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` | The GitHub App, and where its key is |
 | `GITHUB_MCP_SERVER` | Where the GitHub MCP server is, `data/bin/github-mcp-server` by default |
 | `CREATE_PRS` | `true` opens real pull requests. Otherwise they are only printed |
-| `APPROVER` | The GitHub user whose approval counts |
+| `APPROVER` | The GitHub user who is asked for a review, and whose approval counts |
 | `RELEASE_APPROVED_PRS` | `true` merges and releases approved pull requests |
 | `PROD_DIR`, `PROD_URL` | The production copy, and its address |
 | `DATA_DIR` | Incidents, traces and working copies, `./data` by default |
@@ -199,7 +202,7 @@ Each incident prints its trace ID when it opens. In Grafana, open Explore, choos
 - Before a pull request is opened, the files on GitHub must match the checked fix exactly.
 - One problem gets one pull request. Only pull requests opened by the app itself count, so a stranger can't make it skip a problem.
 - AI text in a pull request can't mention people, add links or pictures, or close issues.
-- An incident stops at `MAX_USD_PER_INCIDENT`. Cost is an estimate checked after each reply, so the last reply can go slightly over.
+- An incident stops at `MAX_USD_PER_INCIDENT`, and all work stops at `MAX_USD_PER_DAY`. Cost is an estimate checked after each reply, so the last reply can go slightly over.
 - Keys and personal data are removed from reports and traces by pattern. This catches common forms, not every possible one.
 - The logs and traces it reads are sent to the Claude API.
 - The MCP server gets the Grafana token and no other key. Its usage reporting is turned off.
@@ -209,11 +212,11 @@ Each incident prints its trace ID when it opens. In Grafana, open Explore, choos
 ## Limits
 
 - It only sees alerts that are active while the watcher runs. An error that comes and goes while it is stopped is missed.
-- It handles one incident at a time. Run only one watcher, because a second one marks the first one's unfinished work as failed.
-- The spending limit is for each incident. There is no limit for a day, so many different errors can add up.
-- An incident stays open until it is released or you close it, and the same problem doesn't open another one until then. Don't close an incident while an agent is working on it.
+- It handles one incident at a time, and only one watcher can run.
+- When the daily limit is nearly used, new incidents wait until there is room again. Releases go on.
+- An incident stays open until it is released or you close it, and the same problem doesn't open another one until then.
 - Approve or close a pull request, but don't add commits to it. A changed pull request is untested, so it is never released.
-- If `main` changes while a pull request is open, it isn't merged when you approve it, because the result would be untested. Once the watcher says so, close the pull request on GitHub, then run `uv run python -m agent fix` with the incident's number to get a new one.
+- If `main` changes while a pull request is open, it isn't merged when you approve it, because the result would be untested. Once the watcher says so, run `uv run python -m agent fix` with the incident's number. The new pull request replaces the old one.
 - After a release, the incident closes if the alert is clear for the moment. If nobody used the broken page since, that proves little.
 - Working copies, backups and traces are never deleted by themselves. They are in `data/` here and in `data/backups` of the production copy.
 
@@ -231,7 +234,12 @@ agent/
   release.py  production.py    Merge, backup, restart and rollback
   notify.py                    Messages to you. Add Slack or email here
   privacy.py  tracing.py       Removes private data, and records each step
+  locks.py                     Keeps two programs from disturbing each other
 tests/                         Run without network, keys or cost
 ```
 
 Full traces are also kept in `data/traces.jsonl`, because Grafana cuts values longer than 2,048 bytes.
+
+## License
+
+[MIT](LICENSE)

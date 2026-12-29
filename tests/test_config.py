@@ -43,6 +43,13 @@ def test_only_the_word_true_turns_on_real_pull_requests(monkeypatch, value, real
     assert Settings.from_env().create_prs is real
 
 
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "ten"])
+def test_a_bad_daily_limit_stops_the_program(monkeypatch, value):
+    monkeypatch.setenv("MAX_USD_PER_DAY", value)
+    with pytest.raises(ConfigError, match="MAX_USD_PER_DAY"):
+        Settings.from_env()
+
+
 def test_the_app_repo_must_be_set(monkeypatch):
     monkeypatch.delenv("APP_REPO")
     with pytest.raises(ConfigError, match="APP_REPO"):

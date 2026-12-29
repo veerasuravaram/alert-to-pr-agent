@@ -90,11 +90,18 @@ def investigate(
 ) -> bool:
     """Write the report for one incident. Return False if there is none."""
     allowed = ("open", "reported", "ready_for_fix", "fix_ready", "failed") if retry else ("open",)
+    found = incidents.get(incident_id)
+    incident_before = found["status"] if found else ""
     incident = incidents.claim(incident_id, "investigating", allowed)
     if incident is None:
         say(f"Incident {incident_id} can't be investigated: it is missing, closed or in progress.")
         return False
-    left = settings.max_usd_per_incident - incident["spent_usd"]
+    day_left = settings.max_usd_per_day - incidents.spent_in_a_day()
+    if day_left <= 0:
+        incidents.set_status(incident_id, incident_before)
+        say(f"The ${settings.max_usd_per_day:g} daily limit is used up. Nothing was run.")
+        return False
+    left = min(settings.max_usd_per_incident - incident["spent_usd"], day_left)
     if left <= 0:
         incidents.finish(incident_id, "failed", 0, None)
         say(f"Incident {incident_id} has used its ${settings.max_usd_per_incident:g} limit. Nothing was run.")

@@ -18,7 +18,7 @@ from .config import Settings
 from .mcp_tools import ToolError, call_tool
 
 READ_TOOLS = ["list_pull_requests", "pull_request_read"]
-WRITE_TOOLS = ["create_branch", "push_files", "delete_file", "create_pull_request"]
+WRITE_TOOLS = ["create_branch", "push_files", "delete_file", "create_pull_request", "update_pull_request"]
 MERGE_TOOL = "merge_pull_request"
 OWN_BRANCH = re.compile(r"fix/incident-\d+-[0-9a-f]{7}")
 
