@@ -1,0 +1,17 @@
+about = "A new currency fails, because the rates are kept in memory after the first quote"
+expect = "fix"
+method = "GET"
+route = "/api/quotes/:currency/:amount"
+error_type = "TypeError"
+error_file = "src/quotes.js"
+error_line = 5
+cause = "src/quotes.js copies all rates into a module variable at the first quote and never refreshes it, so currencies added or changed later are missing or out of date."
+fix_files = ["src/quotes.js", "src/rates.js"]
+hidden = "test/hidden.test.js"
+trigger = "node {case}/trigger.mjs"
+
+[[stack]]
+name = "Node"
+test = "node --test"
+test_one = "node --test {file}"
+test_files = ["test/*.test.js"]

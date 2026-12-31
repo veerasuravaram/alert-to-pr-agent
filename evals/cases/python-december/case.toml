@@ -1,0 +1,17 @@
+about = "The monthly report fails every December"
+expect = "fix"
+method = "GET"
+route = "/api/reports/{year}/{month}"
+error_type = "ValueError"
+error_file = "sales/reports.py"
+error_line = 8
+cause = "month_range in sales/reports.py adds 1 to the month without moving to the next year, so December asks for month 13."
+fix_files = ["sales/reports.py"]
+hidden = "tests/test_hidden.py"
+trigger = "{python} {case}/trigger.py"
+
+[[stack]]
+name = "Python"
+test = "{python} -m unittest discover -s tests -t ."
+test_one = "{python} -m unittest {file}"
+test_files = ["tests/test_*.py"]

@@ -1,0 +1,14 @@
+about = "The error comes from an older version. The code was already corrected, so there is nothing to fix"
+expect = "no fix"
+method = "GET"
+route = "/api/stock/worth"
+error_type = "TypeError"
+error_file = "stock/worth.py"
+error_line = 6
+trigger = "{python} {case}/trigger.py"
+
+[[stack]]
+name = "Python"
+test = "{python} -m unittest discover -s tests -t ."
+test_one = "{python} -m unittest {file}"
+test_files = ["tests/test_*.py"]

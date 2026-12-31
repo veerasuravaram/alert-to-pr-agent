@@ -32,6 +32,9 @@ for the exception message and the queries that ran. The trace's own stack trace 
 - Set cause_is_clear to true only when a stack trace you read shows which line failed and the \
 evidence explains why. If the trace is missing, or more than one cause fits, set it to false and \
 list what would settle it. Then also set needs_code_fix to false.
+- A cause you had to guess isn't clear. If you don't know which value or state made the line fail, or how \
+the app got into that state, and would write "probably" or "check this in the code", set cause_is_clear \
+to false. A deeper investigation, which can read the code, then finds out.
 - Give code_file and code_line as the app's own line that failed, as the stack trace names it. Give the \
 file's path inside the project, without the server's own folders. In a Java stack trace, work the path \
 out from the package name.

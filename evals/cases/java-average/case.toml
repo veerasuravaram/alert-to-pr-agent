@@ -1,0 +1,17 @@
+about = "The average fails when every order is cancelled"
+expect = "fix"
+method = "GET"
+route = "/api/orders/average"
+error_type = "java.lang.ArithmeticException"
+error_file = "src/shop/Statistics.java"
+error_line = 13
+cause = "Statistics.average divides by the number of orders that aren't cancelled, which is 0 when all orders are cancelled. Only a completely empty list is handled."
+fix_files = ["src/shop/Statistics.java"]
+hidden = "checks/HiddenCheck.java"
+trigger = "sh {case}/trigger.sh"
+
+[[stack]]
+name = "Java"
+test = "sh check.sh"
+test_one = "sh check.sh {name}"
+test_files = ["checks/*Check.java"]

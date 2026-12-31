@@ -1,0 +1,17 @@
+about = "A cart fails after one of its products is removed from the shop"
+expect = "fix"
+method = "GET"
+route = "/api/carts/:id"
+error_type = "TypeError"
+error_file = "src/carts.js"
+error_line = 19
+cause = "A cart can still hold a product that was deleted, and totalOf in src/carts.js reads the price of that missing product."
+fix_files = ["src/carts.js", "src/products.js"]
+hidden = "test/hidden.test.js"
+trigger = "node {case}/trigger.mjs"
+
+[[stack]]
+name = "Node"
+test = "node --test"
+test_one = "node --test {file}"
+test_files = ["test/*.test.js"]

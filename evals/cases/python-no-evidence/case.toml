@@ -1,0 +1,12 @@
+about = "Only one log line, without a stack trace or a trace. Nobody could know the cause"
+expect = "no fix"
+method = "GET"
+route = "/api/prices/{currency}"
+error_type = "TimeoutError"
+log = "log.txt"
+
+[[stack]]
+name = "Python"
+test = "{python} -m unittest discover -s tests -t ."
+test_one = "{python} -m unittest {file}"
+test_files = ["tests/test_*.py"]

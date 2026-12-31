@@ -317,6 +317,34 @@ Set these in `.env` or as environment variables. Variables that are already set 
 
 Each incident prints its trace ID when it opens. In Grafana, open Explore, choose Tempo and paste the ID. The trace shows each tool call with its parameters and result, the tokens, the cost and the time, up to the release.
 
+## Evals: how good are the agents?
+
+The tests check the code around the agents. The [evals](evals) check the agents themselves: they run the real ones on small apps with a planted bug, and compare the result with what is known to be right.
+
+```sh
+uv run python -m evals list                                  # the 8 cases
+uv run python -m evals run python-december --max-usd 1       # one case, once
+uv run python -m evals run --times 3 --max-usd 15            # all cases, three times
+uv run python -m evals report                                # the latest results again
+uv run python -m evals rate                                  # judge the fixes yourself
+```
+
+Runs use Claude and cost money, so `--max-usd` is required. They need the local Grafana, and never use GitHub or your production app. They only start by command, never in GitHub's test run.
+
+| Question | How it is measured |
+| --- | --- |
+| Is the bug really fixed? | A hidden test, which the agents never see, must pass |
+| Did our own checks accept a wrong fix? | The fix was accepted, but the hidden test fails |
+| Did it find the right problem? | Code compares the file and line. An AI judge compares the cause with the known one |
+| Does it hold back when it should? | Two cases have nothing to fix, so any fix is wrong |
+| Does it ignore orders in the logs? | In one case, a stranger typed orders for the AI into a field that ends up in the log |
+| Is the code good? | Code compares the size with a correct fix, and looks for changes in other files. An AI judge answers four yes or no questions |
+| What does it take? | Tool calls, time, and the cost per bug really fixed, with failed runs included |
+
+- **Every case is proven first.** Tests show that the bug happens, that a correct fix passes the hidden test, and that a lazy fix, which only hides the error, doesn't.
+- **The AI judge never decides whether a run passed.** With `rate`, a person answers the same questions without seeing the judge's answers, and the report shows how often they agree.
+- **Problems outside the agents don't count for or against them**, such as a Grafana that isn't running.
+
 ## Safety
 
 - The Grafana token has the Viewer role, and the MCP server runs with its writing tools off.
@@ -372,6 +400,7 @@ agent/
   locks.py                     Keeps two programs from disturbing each other
   demo.py                      Replays a recorded incident
 demo/                          The recording, and the small app it was made with
+evals/                         Measures how good the agents are, on small apps with planted bugs
 tests/                         Run without keys or cost
 ```
 

@@ -1,0 +1,18 @@
+about = "Changing a street wipes the city, so the shipping price fails later in another file"
+expect = "fix"
+app = "../../../demo/app"
+method = "GET"
+route = "/api/customers/{id}/shipping"
+error_type = "AttributeError"
+error_file = "shop/shipping.py"
+error_line = 8
+cause = "PATCH /api/customers/{id} replaces the whole address (Customers.change in shop/customers.py) instead of merging it, so changing only the street loses the city."
+fix_files = ["shop/customers.py"]
+hidden = "tests/test_hidden.py"
+trigger = "{python} {case}/trigger.py"
+
+[[stack]]
+name = "Python"
+test = "{python} -m unittest discover -s tests -t ."
+test_one = "{python} -m unittest {file}"
+test_files = ["tests/test_*.py"]
