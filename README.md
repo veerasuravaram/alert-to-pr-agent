@@ -4,9 +4,9 @@
 
 Two AI agents that turn a production error into a pull request. One investigates the error in Grafana, the other fixes the code. A person reviews every change. They work with web apps of any size and in any language, and run on your own computer.
 
-![A 75-second recording of a real incident: an alert fires, the agents investigate and fix the error, a pull request opens, a person approves it, and the fix goes live](docs/demo.gif)
+![A 77-second recording. It starts with a diagram of the steps, then shows a run on a demo app with a planted bug: an alert fires, the agents investigate and fix the error, a pull request opens, a person approves it, and the fix goes live](docs/demo.gif)
 
-This is a real incident, rebuilt from its recorded trace with the waiting time cut. It became [this pull request](https://github.com/veerasuravaram/order-management/pull/1) in the [demo app](https://github.com/veerasuravaram/order-management), 1 minute 43 seconds after the error and for about $0.27 in Claude usage. The bug was added on purpose.
+The recording shows a real run on a [demo app](https://github.com/veerasuravaram/order-management), with a bug that was planted on purpose. It is rebuilt from the run's trace, with the waiting time cut. The error became [this pull request](https://github.com/veerasuravaram/order-management/pull/1) in 1 minute 43 seconds, for about $0.27 in Claude usage.
 
 ## Try it in a minute
 
